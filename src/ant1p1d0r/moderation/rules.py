@@ -30,6 +30,6 @@ class RulesEngine:
             signals.append(Signal(Category.SPAM, 0.42, "Message exceeds configured length", "rules"))
         if INVITE_RE.search(normalized):
             signals.append(Signal(Category.ADVERTISEMENT, 0.58, "Discord invite detected", "rules"))
-        if REPEATED_CHAR_RE.search(normalized):
+        if REPEATED_CHAR_RE.search(content):
             signals.append(Signal(Category.FLOOD, 0.50, "Excessive repeated characters", "rules"))
         return signals

@@ -15,6 +15,8 @@ def extract_domains(content: str) -> list[str]:
             host = (urlsplit(candidate).hostname or "").casefold().rstrip(".")
         except ValueError:
             continue
+        if host.startswith("www."):
+            host = host[4:]
         if host and host not in domains:
             domains.append(host)
     return domains
