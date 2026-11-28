@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+
 from ant1p1d0r.moderation.context import ContextAnalyzer
 from ant1p1d0r.moderation.policy import ModerationPolicy
 from ant1p1d0r.moderation.schemas import Category
@@ -32,3 +34,14 @@ def test_context_state_is_bounded():
     analyzer.inspect(1, 3, "three")
     assert len(analyzer._messages) == 2
     assert (1, 1) not in analyzer._messages
+
+
+def test_context_updates_are_safe_under_concurrent_analysis():
+    analyzer = ContextAnalyzer()
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(
+            lambda index: analyzer.inspect(1, 10, f"message {index}"),
+            range(500),
+        ))
+    assert len(analyzer._messages[(1, 10)]) == 500
+    assert all(isinstance(result, list) for result in results)
