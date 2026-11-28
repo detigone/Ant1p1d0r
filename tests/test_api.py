@@ -13,8 +13,9 @@ def test_api_rejects_missing_token():
     assert client.get("/api/v1/statistics").status_code == 503
 
 
-def test_policy_validation_and_auth(monkeypatch, tmp_path):
+def test_policy_validation_auth_and_case_review(monkeypatch, tmp_path):
     from ant1p1d0r import api
+    from ant1p1d0r.moderation.schemas import Action, ModerationResult
     from ant1p1d0r.settings import Settings
 
     api.get_store.cache_clear()
@@ -32,4 +33,15 @@ def test_policy_validation_and_auth(monkeypatch, tmp_path):
                          json={"blocked_domains": ["example.com"], "ignored_channels": [12]})
     assert valid.status_code == 200
     assert valid.json()["blocked_domains"] == ["example.com"]
+
+    store = api.get_store()
+    store.save(ModerationResult(
+        guild_id=1, channel_id=2, message_id=3, user_id=4,
+        content_excerpt="test", score=0.7, action=Action.REVIEW,
+    ))
+    reviewed = client.post("/api/v1/cases/1/3/review", headers=headers,
+                           json={"reviewer_id": 9, "decision": "confirmed", "note": "checked"})
+    assert reviewed.status_code == 200
+    assert reviewed.json()["decision"] == "confirmed"
+    assert client.get("/api/v1/cases/1/3", headers=headers).json()["review"]["note"] == "checked"
     api.get_store.cache_clear()

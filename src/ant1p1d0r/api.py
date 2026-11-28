@@ -5,6 +5,7 @@ from secrets import compare_digest
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
+from typing import Literal
 
 from .moderation.policy import ModerationPolicy
 from .settings import get_settings
@@ -42,7 +43,14 @@ class PolicyPatch(BaseModel):
     trusted_roles: list[int] | None = Field(default=None, max_length=100)
 
 
-app = FastAPI(title="Ant1p1d0r API", version="0.5.0",
+class CaseReviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reviewer_id: int = Field(gt=0)
+    decision: Literal["confirmed", "dismissed"]
+    note: str = Field(default="", max_length=500)
+
+
+app = FastAPI(title="Ant1p1d0r API", version="0.6.0",
               description="Private control and reporting API for Ant1p1d0r.")
 
 
@@ -58,10 +66,23 @@ def cases(guild_id: int | None = None, limit: int = Query(default=50, ge=1, le=2
 
 @app.get("/api/v1/cases/{guild_id}/{message_id}", dependencies=[Depends(require_token)])
 def case_detail(guild_id: int, message_id: int):
-    result = get_store().get_case(message_id, guild_id)
+    store = get_store()
+    result = store.get_case(message_id, guild_id)
     if result is None:
         raise HTTPException(status_code=404, detail="Case not found")
+    result["review"] = store.get_case_review(guild_id, message_id)
     return result
+
+
+@app.post("/api/v1/cases/{guild_id}/{message_id}/review",
+          dependencies=[Depends(require_token)])
+def review_case(guild_id: int, message_id: int, body: CaseReviewRequest):
+    try:
+        return get_store().review_case(
+            guild_id, message_id, body.reviewer_id, body.decision, body.note
+        )
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
 
 
 @app.get("/api/v1/statistics", dependencies=[Depends(require_token)])
