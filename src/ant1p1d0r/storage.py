@@ -146,6 +146,16 @@ class CaseStore:
             rows = db.execute(query, params).fetchall()
         return {row["action"]: row["count"] for row in rows}
 
+    def review_stats(self, guild_id: int | None = None) -> dict[str, int]:
+        query, params = "SELECT decision, COUNT(*) AS count FROM case_reviews", []
+        if guild_id is not None:
+            query += " WHERE guild_id = ?"
+            params.append(guild_id)
+        query += " GROUP BY decision"
+        with self._connect() as db:
+            rows = db.execute(query, params).fetchall()
+        return {row["decision"]: row["count"] for row in rows}
+
     def get_policy(self, guild_id: int) -> ModerationPolicy:
         with self._connect() as db:
             row = db.execute("SELECT settings_json FROM guild_settings WHERE guild_id=?",
