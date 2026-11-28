@@ -36,14 +36,17 @@ class Ant1p1d0rBot(commands.Bot):
             return
 
         policy = await asyncio.to_thread(self.store.get_policy, message.guild.id)
+        if message.channel.id in policy.ignored_channels:
+            await self.process_commands(message)
+            return
+        if any(role.id in policy.trusted_roles for role in getattr(message.author, "roles", [])):
+            await self.process_commands(message)
+            return
+
         result = await asyncio.to_thread(
-            self.engine.analyze,
-            guild_id=message.guild.id,
-            channel_id=message.channel.id,
-            message_id=message.id,
-            user_id=message.author.id,
-            content=message.content,
-            policy=policy,
+            self.engine.analyze, guild_id=message.guild.id,
+            channel_id=message.channel.id, message_id=message.id,
+            user_id=message.author.id, content=message.content, policy=policy,
         )
         if result.action is not Action.IGNORE:
             await asyncio.to_thread(self.store.save, result)
@@ -51,7 +54,8 @@ class Ant1p1d0rBot(commands.Bot):
                      message.guild.id, message.author.id, result.score, result.action.value)
 
         if result.action is Action.DELETE and self.mode == "enforce":
-            if message.guild.me and message.guild.me.guild_permissions.manage_messages:
+            me = message.guild.me
+            if me and me.guild_permissions.manage_messages:
                 try:
                     await message.delete()
                     await asyncio.to_thread(
@@ -81,6 +85,9 @@ async def status(interaction: discord.Interaction):
     embed.add_field(name="Review threshold", value=str(policy.review_threshold), inline=True)
     embed.add_field(name="Automatic deletion", value="Enabled" if policy.auto_delete else "Disabled",
                     inline=True)
+    embed.add_field(name="Blocked domains", value=str(len(policy.blocked_domains)), inline=True)
+    embed.add_field(name="Ignored channels", value=str(len(policy.ignored_channels)), inline=True)
+    embed.add_field(name="Trusted roles", value=str(len(policy.trusted_roles)), inline=True)
     embed.set_footer(text="Hybrid moderation • local-first")
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
@@ -133,7 +140,8 @@ async def warn(interaction: discord.Interaction, member: discord.Member, reason:
 @app_commands.describe(minutes="Duration in minutes (1–10080)", reason="Reason for timeout")
 async def timeout(interaction: discord.Interaction, member: discord.Member,
                   minutes: app_commands.Range[int, 1, 10080], reason: str):
-    if member.bot or member.id == interaction.user.id or member.top_role >= interaction.user.top_role:
+    if (member.bot or member.id == interaction.user.id
+            or member.top_role >= interaction.user.top_role):
         await interaction.response.send_message(
             "The selected member cannot be timed out by this moderator.", ephemeral=True
         )
