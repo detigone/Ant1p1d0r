@@ -65,4 +65,11 @@ class ModerationPolicy:
             return Action.DELETE
         if any(signal.score >= self.review_threshold_for(signal.category) for signal in signals):
             return Action.REVIEW
-        return self.action_for(score, hard_rule=hard_rule)
+        # The global review threshold is reserved for corroboration across distinct
+        # categories; one weak signal must respect its category-specific threshold.
+        categories = {signal.category for signal in signals}
+        if len(categories) >= 2 and score >= self.review_threshold:
+            return Action.REVIEW
+        if score >= self.log_threshold:
+            return Action.LOG
+        return Action.IGNORE

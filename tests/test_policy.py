@@ -31,6 +31,15 @@ def test_category_thresholds_prioritize_threats_without_lowering_spam_threshold(
     assert policy.action_for_signals([spam], 0.68) is Action.LOG
 
 
+def test_global_review_threshold_requires_cross_category_corroboration():
+    policy = ModerationPolicy()
+    signals = [
+        Signal(Category.SPAM, 0.42, "url count", "rules"),
+        Signal(Category.FLOOD, 0.42, "burst", "context"),
+    ]
+    assert policy.action_for_signals(signals, 0.58) is Action.REVIEW
+
+
 def test_mass_mention_threshold_is_review_only():
     policy = ModerationPolicy(auto_delete=True)
     mass_mention = Signal(Category.MENTION_FLOOD, 0.88, "mass mention", "rules")
