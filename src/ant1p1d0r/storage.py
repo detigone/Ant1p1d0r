@@ -82,7 +82,10 @@ class CaseStore:
         params.append(max(1, min(limit, 200)))
         with self._connect() as db:
             rows = db.execute(query, params).fetchall()
-        return [json.loads(row["payload"]) for row in rows]
+        items = [json.loads(row["payload"]) for row in rows]
+        for item in items:
+            item["review"] = self.get_case_review(item["guild_id"], item["message_id"])
+        return items
 
     def get_case(self, message_id: int, guild_id: int) -> dict[str, Any] | None:
         with self._connect() as db:
@@ -190,6 +193,22 @@ class CaseStore:
             item["metadata"] = json.loads(item.pop("metadata_json"))
             items.append(item)
         return items
+
+    def prune_before(self, cutoff_iso: str) -> dict[str, int]:
+        """Delete retained moderation records older than an ISO-8601 cutoff."""
+        with self._connect() as db:
+            case_reviews = db.execute(
+                "DELETE FROM case_reviews WHERE message_id IN "
+                "(SELECT message_id FROM moderation_cases WHERE created_at < ?)",
+                (cutoff_iso,),
+            ).rowcount
+            cases = db.execute("DELETE FROM moderation_cases WHERE created_at < ?",
+                               (cutoff_iso,)).rowcount
+            warnings = db.execute("DELETE FROM warnings WHERE created_at < ?",
+                                  (cutoff_iso,)).rowcount
+            actions = db.execute("DELETE FROM action_log WHERE created_at < ?",
+                                 (cutoff_iso,)).rowcount
+        return {"cases": cases, "reviews": case_reviews, "warnings": warnings, "actions": actions}
 
     def log_action(self, guild_id: int, actor_id: int | None, target_id: int | None,
                    action: str, reason: str, metadata: dict[str, Any] | None = None) -> None:
