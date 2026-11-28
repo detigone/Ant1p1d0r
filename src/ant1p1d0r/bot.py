@@ -115,8 +115,11 @@ async def set_review_threshold(interaction: discord.Interaction,
 @app_commands.guild_only()
 @moderator_only()
 async def warn(interaction: discord.Interaction, member: discord.Member, reason: str):
-    if member.bot or member.id == interaction.user.id:
-        await interaction.response.send_message("Choose another member.", ephemeral=True)
+    if (member.bot or member.id == interaction.user.id
+            or member.top_role >= interaction.user.top_role):
+        await interaction.response.send_message(
+            "The selected member cannot be warned by this moderator.", ephemeral=True
+        )
         return
     warning_id = await asyncio.to_thread(
         bot.store.add_warning, interaction.guild_id, member.id, interaction.user.id, reason
@@ -170,12 +173,46 @@ async def cases(interaction: discord.Interaction):
         return
     lines = []
     for item in items:
+        review = await asyncio.to_thread(
+            bot.store.get_case_review, interaction.guild_id, item["message_id"]
+        )
+        status_text = f" • {review['decision']}" if review else " • pending"
         reasons = ", ".join(signal["reason"] for signal in item["signals"][:2]) or "No details"
         lines.append(
             f"• <@{item['user_id']}> — **{item['score']:.2f}** — "
-            f"{item['action']} — {reasons[:150]}"
+            f"{item['action']}{status_text} — {reasons[:120]}"
         )
     await interaction.response.send_message("\n".join(lines), ephemeral=True)
+
+
+@bot.tree.command(name="mod_review", description="Record a moderator decision for a case")
+@app_commands.guild_only()
+@moderator_only()
+@app_commands.choices(decision=[
+    app_commands.Choice(name="Confirm violation", value="confirmed"),
+    app_commands.Choice(name="Dismiss false positive", value="dismissed"),
+])
+async def review(interaction: discord.Interaction, message_id: str,
+                 decision: app_commands.Choice[str], note: str = ""):
+    if not message_id.isdigit():
+        await interaction.response.send_message("Message ID must be numeric.", ephemeral=True)
+        return
+    try:
+        await asyncio.to_thread(
+            bot.store.review_case, interaction.guild_id, int(message_id),
+            interaction.user.id, decision.value, note,
+        )
+    except LookupError:
+        await interaction.response.send_message("Moderation case not found.", ephemeral=True)
+        return
+    await asyncio.to_thread(
+        bot.store.log_action, interaction.guild_id, interaction.user.id,
+        None, "case_review", note or decision.value,
+        {"message_id": int(message_id), "decision": decision.value},
+    )
+    await interaction.response.send_message(
+        f"Case {message_id} marked as **{decision.value}**.", ephemeral=True
+    )
 
 
 def run() -> None:
