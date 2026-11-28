@@ -4,7 +4,7 @@ from .schemas import Action
 
 @dataclass(frozen=True, slots=True)
 class ModerationPolicy:
-    """Per-guild decision thresholds and safe defaults."""
+    """Per-guild policy. Defaults are conservative and review-first."""
 
     log_threshold: float = 0.25
     review_threshold: float = 0.55
@@ -17,6 +17,9 @@ class ModerationPolicy:
     burst_window_seconds: float = 8.0
     burst_limit: int = 7
     auto_delete: bool = False
+    blocked_domains: tuple[str, ...] = ()
+    ignored_channels: tuple[int, ...] = ()
+    trusted_roles: tuple[int, ...] = ()
 
     def action_for(self, score: float, *, hard_rule: bool = False) -> Action:
         if hard_rule and self.auto_delete and score >= self.delete_threshold:

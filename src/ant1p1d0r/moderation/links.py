@@ -21,14 +21,11 @@ def extract_domains(content: str) -> list[str]:
 
 
 class LinkAnalyzer:
-    def __init__(self, blocked_domains: set[str] | None = None):
-        self.blocked_domains = {item.casefold().lstrip(".") for item in (blocked_domains or set())}
-
-    def inspect(self, content: str) -> list[Signal]:
+    def inspect(self, content: str, blocked_domains: tuple[str, ...] = ()) -> list[Signal]:
+        blocked = {item.casefold().lstrip(".") for item in blocked_domains}
         signals = []
         for domain in extract_domains(normalize_text(content)):
-            if any(domain == blocked or domain.endswith(f".{blocked}")
-                   for blocked in self.blocked_domains):
+            if any(domain == item or domain.endswith(f".{item}") for item in blocked):
                 signals.append(Signal(Category.SUSPICIOUS_LINK, 0.88,
                                       f"Domain is on the server blocklist: {domain}", "link_rules"))
         return signals

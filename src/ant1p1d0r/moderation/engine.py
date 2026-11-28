@@ -29,8 +29,8 @@ class ModerationEngine:
         signals = [
             *self.rules.inspect(content, policy),
             *self.classifier.classify(content),
-            *self.context.inspect(guild_id, user_id, content),
-            *self.links.inspect(content),
+            *self.context.inspect(guild_id, user_id, content, policy),
+            *self.links.inspect(content, policy.blocked_domains),
         ]
         score = round(self._combine(signals), 3)
         hard_rule = any(signal.source in {"rules", "link_rules"} and signal.score >= 0.85
