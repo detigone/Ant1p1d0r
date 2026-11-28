@@ -20,9 +20,12 @@ class RulesEngine:
         mention_count = len(MENTION_RE.findall(content))
 
         if url_count > policy.max_urls:
-            signals.append(Signal(Category.SPAM, 0.76, "URL count exceeds server limit", "rules"))
+            severity = 0.94 if url_count > max(1, policy.max_urls * 2) else 0.76
+            signals.append(Signal(Category.SPAM, severity, "URL count exceeds server limit", "rules"))
         if mention_count > policy.max_mentions:
-            signals.append(Signal(Category.MENTION_FLOOD, 0.86, "Mention count exceeds server limit", "rules"))
+            severity = 0.96 if mention_count > max(1, policy.max_mentions * 2) else 0.86
+            signals.append(Signal(Category.MENTION_FLOOD, severity,
+                                  "Mention count exceeds server limit", "rules"))
         if len(content) > policy.max_message_length:
             signals.append(Signal(Category.SPAM, 0.42, "Message exceeds configured length", "rules"))
         if INVITE_RE.search(normalized):
