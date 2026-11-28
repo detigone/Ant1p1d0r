@@ -215,6 +215,118 @@ async def review(interaction: discord.Interaction, message_id: str,
     )
 
 
+@bot.tree.command(name="mod_domain", description="Add or remove a blocked domain")
+@app_commands.guild_only()
+@moderator_only()
+@app_commands.choices(operation=[
+    app_commands.Choice(name="Block", value="block"),
+    app_commands.Choice(name="Unblock", value="unblock"),
+])
+async def domain_rule(interaction: discord.Interaction, domain: str,
+                      operation: app_commands.Choice[str]):
+    import re
+
+    value = domain.strip().casefold().rstrip(".")
+    if "://" in value:
+        value = value.split("://", 1)[1].split("/", 1)[0]
+    try:
+        value = value.encode("idna").decode("ascii")
+    except UnicodeError:
+        await interaction.response.send_message("Invalid domain name.", ephemeral=True)
+        return
+    if not re.fullmatch(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*", value):
+        await interaction.response.send_message("Enter a hostname, not a URL or path.", ephemeral=True)
+        return
+
+    policy = await asyncio.to_thread(bot.store.get_policy, interaction.guild_id)
+    domains = set(policy.blocked_domains)
+    if operation.value == "block":
+        domains.add(value)
+    else:
+        domains.discard(value)
+    await asyncio.to_thread(
+        bot.store.set_policy, interaction.guild_id,
+        replace(policy, blocked_domains=tuple(sorted(domains))),
+    )
+    await asyncio.to_thread(
+        bot.store.log_action, interaction.guild_id, interaction.user.id, None,
+        "domain_blocklist", f"{operation.value}: {value}",
+    )
+    await interaction.response.send_message(
+        f"{value} {'added to' if operation.value == 'block' else 'removed from'} the blocklist.",
+        ephemeral=True,
+    )
+
+
+@bot.tree.command(name="mod_ignore_channel", description="Exclude or include a channel in moderation")
+@app_commands.guild_only()
+@moderator_only()
+@app_commands.choices(operation=[
+    app_commands.Choice(name="Ignore", value="ignore"),
+    app_commands.Choice(name="Monitor", value="monitor"),
+])
+async def ignore_channel(interaction: discord.Interaction, channel: discord.TextChannel,
+                         operation: app_commands.Choice[str]):
+    policy = await asyncio.to_thread(bot.store.get_policy, interaction.guild_id)
+    channels = set(policy.ignored_channels)
+    if operation.value == "ignore":
+        channels.add(channel.id)
+    else:
+        channels.discard(channel.id)
+    await asyncio.to_thread(
+        bot.store.set_policy, interaction.guild_id,
+        replace(policy, ignored_channels=tuple(sorted(channels))),
+    )
+    await interaction.response.send_message(
+        f"{channel.mention} is now {'ignored' if operation.value == 'ignore' else 'monitored'}.",
+        ephemeral=True,
+    )
+
+
+@bot.tree.command(name="mod_trust_role", description="Exclude or include a role in moderation")
+@app_commands.guild_only()
+@moderator_only()
+@app_commands.choices(operation=[
+    app_commands.Choice(name="Trust", value="trust"),
+    app_commands.Choice(name="Monitor", value="monitor"),
+])
+async def trust_role(interaction: discord.Interaction, role: discord.Role,
+                     operation: app_commands.Choice[str]):
+    policy = await asyncio.to_thread(bot.store.get_policy, interaction.guild_id)
+    roles = set(policy.trusted_roles)
+    if operation.value == "trust":
+        roles.add(role.id)
+    else:
+        roles.discard(role.id)
+    await asyncio.to_thread(
+        bot.store.set_policy, interaction.guild_id,
+        replace(policy, trusted_roles=tuple(sorted(roles))),
+    )
+    await interaction.response.send_message(
+        f"{role.mention} is now {'trusted' if operation.value == 'trust' else 'monitored'}.",
+        ephemeral=True,
+    )
+
+
+@bot.tree.command(name="mod_autodelete", description="Enable or disable high-confidence auto-deletion")
+@app_commands.guild_only()
+@moderator_only()
+async def auto_delete(interaction: discord.Interaction, enabled: bool):
+    policy = await asyncio.to_thread(bot.store.get_policy, interaction.guild_id)
+    await asyncio.to_thread(
+        bot.store.set_policy, interaction.guild_id, replace(policy, auto_delete=enabled)
+    )
+    await asyncio.to_thread(
+        bot.store.log_action, interaction.guild_id, interaction.user.id, None,
+        "auto_delete_policy", f"enabled={enabled}",
+    )
+    if enabled and bot.mode != "enforce":
+        detail = "Policy enabled; set MODERATION_MODE=enforce on the host before deletion can occur."
+    else:
+        detail = f"High-confidence automatic deletion {'enabled' if enabled else 'disabled'}."
+    await interaction.response.send_message(detail, ephemeral=True)
+
+
 def run() -> None:
     settings = get_settings()
     if not settings.discord_token:
