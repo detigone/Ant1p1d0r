@@ -3,7 +3,7 @@ from .context import ContextAnalyzer
 from .links import LinkAnalyzer
 from .policy import ModerationPolicy
 from .rules import RulesEngine
-from .schemas import Action, ModerationResult
+from .schemas import ModerationResult
 
 
 class ModerationEngine:

@@ -12,7 +12,7 @@ def test_clean_message_is_ignored():
 
 def test_repeated_message_is_flagged():
     engine = ModerationEngine()
-    kwargs = dict(guild_id=1, channel_id=2, user_id=4, content="same message")
+    kwargs = {"guild_id": 1, "channel_id": 2, "user_id": 4, "content": "same message"}
     engine.analyze(message_id=3, **kwargs)
     result = engine.analyze(message_id=4, **kwargs)
     assert result.score > 0
