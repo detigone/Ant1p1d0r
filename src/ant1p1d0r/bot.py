@@ -1,4 +1,7 @@
+import asyncio
 import logging
+from dataclasses import replace
+from datetime import timedelta
 
 import discord
 from discord import app_commands
@@ -32,8 +35,9 @@ class Ant1p1d0rBot(commands.Bot):
         if message.author.bot or message.guild is None:
             return
 
-        policy = self.store.get_policy(message.guild.id)
-        result = self.engine.analyze(
+        policy = await asyncio.to_thread(self.store.get_policy, message.guild.id)
+        result = await asyncio.to_thread(
+            self.engine.analyze,
             guild_id=message.guild.id,
             channel_id=message.channel.id,
             message_id=message.id,
@@ -42,7 +46,7 @@ class Ant1p1d0rBot(commands.Bot):
             policy=policy,
         )
         if result.action is not Action.IGNORE:
-            self.store.save(result)
+            await asyncio.to_thread(self.store.save, result)
             log.info("Signal guild=%s user=%s score=%.3f action=%s",
                      message.guild.id, message.author.id, result.score, result.action.value)
 
@@ -50,9 +54,11 @@ class Ant1p1d0rBot(commands.Bot):
             if message.guild.me and message.guild.me.guild_permissions.manage_messages:
                 try:
                     await message.delete()
-                    self.store.log_action(message.guild.id, self.user.id if self.user else None,
-                                          message.author.id, "auto_delete",
-                                          "; ".join(s.reason for s in result.signals))
+                    await asyncio.to_thread(
+                        self.store.log_action, message.guild.id,
+                        self.user.id if self.user else None, message.author.id,
+                        "auto_delete", "; ".join(s.reason for s in result.signals),
+                    )
                 except discord.HTTPException:
                     log.exception("Failed to delete flagged message")
         await self.process_commands(message)
@@ -61,11 +67,15 @@ class Ant1p1d0rBot(commands.Bot):
 bot = Ant1p1d0rBot()
 
 
+def moderator_only():
+    return app_commands.checks.has_permissions(manage_messages=True)
+
+
 @bot.tree.command(name="ant1p1d0r", description="Show Ant1p1d0r moderation status")
 @app_commands.guild_only()
 @app_commands.default_permissions(manage_guild=True)
 async def status(interaction: discord.Interaction):
-    policy = bot.store.get_policy(interaction.guild_id)
+    policy = await asyncio.to_thread(bot.store.get_policy, interaction.guild_id)
     embed = discord.Embed(title="Ant1p1d0r", color=discord.Color.blurple())
     embed.add_field(name="Mode", value=bot.mode, inline=True)
     embed.add_field(name="Review threshold", value=str(policy.review_threshold), inline=True)
@@ -81,18 +91,83 @@ async def status(interaction: discord.Interaction):
 @app_commands.describe(review_threshold="Risk score that sends a message to review (0.0–1.0)")
 async def set_review_threshold(interaction: discord.Interaction,
                                review_threshold: app_commands.Range[float, 0.1, 1.0]):
-    policy = bot.store.get_policy(interaction.guild_id)
-    from dataclasses import replace
+    policy = await asyncio.to_thread(bot.store.get_policy, interaction.guild_id)
     updated = replace(policy, review_threshold=float(review_threshold))
     if updated.review_threshold < updated.log_threshold or updated.review_threshold > updated.delete_threshold:
         await interaction.response.send_message(
             "Threshold must be between the log and delete thresholds.", ephemeral=True
         )
         return
-    bot.store.set_policy(interaction.guild_id, updated)
+    await asyncio.to_thread(bot.store.set_policy, interaction.guild_id, updated)
     await interaction.response.send_message(
         f"Review threshold updated to {updated.review_threshold:.2f}.", ephemeral=True
     )
+
+
+@bot.tree.command(name="mod_warn", description="Issue and record a moderation warning")
+@app_commands.guild_only()
+@moderator_only()
+async def warn(interaction: discord.Interaction, member: discord.Member, reason: str):
+    if member.bot or member.id == interaction.user.id:
+        await interaction.response.send_message("Choose another member.", ephemeral=True)
+        return
+    warning_id = await asyncio.to_thread(
+        bot.store.add_warning, interaction.guild_id, member.id, interaction.user.id, reason
+    )
+    await asyncio.to_thread(
+        bot.store.log_action, interaction.guild_id, interaction.user.id,
+        member.id, "warning", reason, {"warning_id": warning_id},
+    )
+    try:
+        await member.send(f"You received a moderation warning in **{interaction.guild.name}**.\nReason: {reason[:500]}")
+    except discord.Forbidden:
+        pass
+    await interaction.response.send_message(
+        f"Warning #{warning_id} recorded for {member.mention}.", ephemeral=True
+    )
+
+
+@bot.tree.command(name="mod_timeout", description="Temporarily restrict a member")
+@app_commands.guild_only()
+@moderator_only()
+@app_commands.describe(minutes="Duration in minutes (1–10080)", reason="Reason for timeout")
+async def timeout(interaction: discord.Interaction, member: discord.Member,
+                  minutes: app_commands.Range[int, 1, 10080], reason: str):
+    if member.bot or member.id == interaction.user.id or member.top_role >= interaction.user.top_role:
+        await interaction.response.send_message(
+            "The selected member cannot be timed out by this moderator.", ephemeral=True
+        )
+        return
+    try:
+        await member.timeout(timedelta(minutes=int(minutes)), reason=reason[:500])
+    except (discord.Forbidden, discord.HTTPException):
+        await interaction.response.send_message("Discord rejected the timeout action.", ephemeral=True)
+        return
+    await asyncio.to_thread(
+        bot.store.log_action, interaction.guild_id, interaction.user.id,
+        member.id, "timeout", reason, {"minutes": int(minutes)},
+    )
+    await interaction.response.send_message(
+        f"{member.mention} timed out for {minutes} minute(s).", ephemeral=True
+    )
+
+
+@bot.tree.command(name="mod_cases", description="Show the latest moderation detections")
+@app_commands.guild_only()
+@moderator_only()
+async def cases(interaction: discord.Interaction):
+    items = await asyncio.to_thread(bot.store.list_cases, interaction.guild_id, 8)
+    if not items:
+        await interaction.response.send_message("No moderation cases recorded yet.", ephemeral=True)
+        return
+    lines = []
+    for item in items:
+        reasons = ", ".join(signal["reason"] for signal in item["signals"][:2]) or "No details"
+        lines.append(
+            f"• <@{item['user_id']}> — **{item['score']:.2f}** — "
+            f"{item['action']} — {reasons[:150]}"
+        )
+    await interaction.response.send_message("\n".join(lines), ephemeral=True)
 
 
 def run() -> None:

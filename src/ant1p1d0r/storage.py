@@ -88,6 +88,14 @@ class CaseStore:
             rows = db.execute(query, params).fetchall()
         return [json.loads(row["payload"]) for row in rows]
 
+    def get_case(self, message_id: int, guild_id: int) -> dict[str, Any] | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT payload FROM moderation_cases WHERE message_id=? AND guild_id=?",
+                (message_id, guild_id),
+            ).fetchone()
+        return json.loads(row["payload"]) if row else None
+
     def stats(self, guild_id: int | None = None) -> dict[str, int]:
         query, params = "SELECT action, COUNT(*) AS count FROM moderation_cases", []
         if guild_id is not None:
@@ -134,6 +142,15 @@ class CaseStore:
                 (guild_id, user_id),
             ).fetchone()
         return int(row["total"])
+
+    def list_warnings(self, guild_id: int, user_id: int, limit: int = 10) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT id, moderator_id, reason, created_at FROM warnings
+                WHERE guild_id=? AND user_id=? ORDER BY id DESC LIMIT ?""",
+                (guild_id, user_id, max(1, min(limit, 50))),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def log_action(self, guild_id: int, actor_id: int | None, target_id: int | None,
                    action: str, reason: str, metadata: dict[str, Any] | None = None) -> None:

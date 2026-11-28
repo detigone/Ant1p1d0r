@@ -39,21 +39,26 @@ class PolicyPatch(BaseModel):
     auto_delete: bool | None = None
 
 
-app = FastAPI(
-    title="Ant1p1d0r API",
-    version="0.2.0",
-    description="Private control and reporting API for the Ant1p1d0r Discord moderator.",
-)
+app = FastAPI(title="Ant1p1d0r API", version="0.3.0",
+              description="Private control and reporting API for Ant1p1d0r.")
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
+def health():
     return {"status": "ok", "service": "ant1p1d0r-api"}
 
 
 @app.get("/api/v1/cases", dependencies=[Depends(require_token)])
 def cases(guild_id: int | None = None, limit: int = Query(default=50, ge=1, le=200)):
     return {"items": get_store().list_cases(guild_id=guild_id, limit=limit)}
+
+
+@app.get("/api/v1/cases/{guild_id}/{message_id}", dependencies=[Depends(require_token)])
+def case_detail(guild_id: int, message_id: int):
+    result = get_store().get_case(message_id, guild_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Case not found")
+    return result
 
 
 @app.get("/api/v1/statistics", dependencies=[Depends(require_token)])
@@ -73,10 +78,7 @@ def patch_policy(guild_id: int, patch: PolicyPatch):
     current.update(patch.model_dump(exclude_unset=True, exclude_none=True))
     policy = ModerationPolicy(**current)
     if not policy.log_threshold <= policy.review_threshold <= policy.delete_threshold:
-        raise HTTPException(
-            status_code=422,
-            detail="Thresholds must satisfy log_threshold <= review_threshold <= delete_threshold",
-        )
+        raise HTTPException(status_code=422, detail="Thresholds must satisfy log ≤ review ≤ delete")
     store.set_policy(guild_id, policy)
     return asdict(policy)
 
@@ -84,9 +86,10 @@ def patch_policy(guild_id: int, patch: PolicyPatch):
 @app.get("/api/v1/guilds/{guild_id}/members/{user_id}/warnings",
          dependencies=[Depends(require_token)])
 def warnings(guild_id: int, user_id: int):
-    return {"count": get_store().warning_count(guild_id, user_id)}
+    return {"count": get_store().warning_count(guild_id, user_id),
+            "items": get_store().list_warnings(guild_id, user_id)}
 
 
-def run() -> None:
+def run():
     settings = get_settings()
     uvicorn.run("ant1p1d0r.api:app", host=settings.api_host, port=settings.api_port, reload=False)
