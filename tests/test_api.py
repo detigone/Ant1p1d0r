@@ -28,7 +28,7 @@ def test_readiness_checks_database(monkeypatch, tmp_path):
     api.get_store.cache_clear()
 
 
-def test_policy_validation_auth_and_case_review(monkeypatch, tmp_path):
+def test_policy_validation_auth_review_and_statistics(monkeypatch, tmp_path):
     from ant1p1d0r import api
     from ant1p1d0r.moderation.schemas import Action, ModerationResult
     from ant1p1d0r.settings import Settings
@@ -55,8 +55,14 @@ def test_policy_validation_auth_and_case_review(monkeypatch, tmp_path):
         content_excerpt="test", score=0.7, action=Action.REVIEW,
     ))
     reviewed = client.post("/api/v1/cases/1/3/review", headers=headers,
-                           json={"reviewer_id": 9, "decision": "confirmed", "note": "checked"})
+                           json={"reviewer_id": 9, "decision": "dismissed", "note": "false positive"})
     assert reviewed.status_code == 200
-    assert reviewed.json()["decision"] == "confirmed"
-    assert client.get("/api/v1/cases/1/3", headers=headers).json()["review"]["note"] == "checked"
+    assert reviewed.json()["decision"] == "dismissed"
+    assert client.get("/api/v1/cases/1/3", headers=headers).json()["review"]["note"] == "false positive"
+
+    stats = client.get("/api/v1/statistics?guild_id=1", headers=headers).json()
+    assert stats["reviews"] == {"dismissed": 1}
+    assert stats["reviewed_cases"] == 1
+    assert stats["dismissal_rate"] == 1.0
+    assert client.get("/api/v1/guilds/1/actions", headers=headers).json()["items"][0]["action"] == "case_review"
     api.get_store.cache_clear()

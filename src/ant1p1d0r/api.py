@@ -50,7 +50,7 @@ class CaseReviewRequest(BaseModel):
     note: str = Field(default="", max_length=500)
 
 
-app = FastAPI(title="Ant1p1d0r API", version="0.6.0",
+app = FastAPI(title="Ant1p1d0r API", version="0.7.0",
               description="Private control and reporting API for Ant1p1d0r.")
 
 
@@ -105,7 +105,17 @@ def review_case(guild_id: int, message_id: int, body: CaseReviewRequest):
 
 @app.get("/api/v1/statistics", dependencies=[Depends(require_token)])
 def statistics(guild_id: int | None = None):
-    return {"actions": get_store().stats(guild_id=guild_id)}
+    store = get_store()
+    actions = store.stats(guild_id=guild_id)
+    reviews = store.review_stats(guild_id=guild_id)
+    reviewed = sum(reviews.values())
+    dismissed = reviews.get("dismissed", 0)
+    return {
+        "actions": actions,
+        "reviews": reviews,
+        "reviewed_cases": reviewed,
+        "dismissal_rate": round(dismissed / reviewed, 4) if reviewed else None,
+    }
 
 
 @app.get("/api/v1/guilds/{guild_id}/policy", dependencies=[Depends(require_token)])
