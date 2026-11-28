@@ -1,4 +1,3 @@
-import numpy as np
 import pytest
 
 from ant1p1d0r.moderation.classifier import convert_model_output
