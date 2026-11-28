@@ -137,7 +137,7 @@ def patch_policy(guild_id: int, patch: PolicyPatch):
     store = get_store()
     current = asdict(store.get_policy(guild_id))
     updates = patch.model_dump(exclude_unset=True, exclude_none=True)
-    for key in ("blocked_domains", "ignored_channels", "trusted_roles"):
+    for key in ("blocked_domains", "allowed_domains", "ignored_channels", "trusted_roles"):
         if key in updates:
             updates[key] = tuple(updates[key])
     current.update(updates)

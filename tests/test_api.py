@@ -46,13 +46,13 @@ def test_policy_validation_auth_review_and_statistics(monkeypatch, tmp_path):
     assert invalid.status_code == 422
     valid = client.patch("/api/v1/guilds/1/policy", headers=headers,
                          json={
-                             "blocked_domains": ["example.com"],
+                             "blocked_domains": ["example.com"],\n                             "allowed_domains": ["erlcrussia.com"],
                              "ignored_channels": [12],
                              "threat_review_threshold": 0.4,
                              "mention_flood_review_threshold": 0.75,
                          })
     assert valid.status_code == 200
-    assert valid.json()["blocked_domains"] == ["example.com"]
+    assert valid.json()["blocked_domains"] == ["example.com"]\n    assert valid.json()["allowed_domains"] == ["erlcrussia.com"]
     assert valid.json()["threat_review_threshold"] == 0.4
     assert valid.json()["mention_flood_review_threshold"] == 0.75
 

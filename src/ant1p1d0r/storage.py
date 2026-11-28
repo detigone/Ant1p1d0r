@@ -165,7 +165,7 @@ class CaseStore:
         raw = json.loads(row["settings_json"])
         allowed = ModerationPolicy.__dataclass_fields__
         values = {key: value for key, value in raw.items() if key in allowed}
-        for key in ("blocked_domains", "ignored_channels", "trusted_roles"):
+        for key in ("blocked_domains", "allowed_domains", "ignored_channels", "trusted_roles"):
             if key in values:
                 values[key] = tuple(values[key])
         return ModerationPolicy(**values)

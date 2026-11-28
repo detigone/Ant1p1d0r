@@ -22,7 +22,7 @@ class ModerationPolicy:
     suspicious_link_review_threshold: float = 0.78
     caps_spam_review_threshold: float = 0.72
 
-    # Message-shape limits are intentionally permissive to avoid flagging normal RP discussion.
+    # Message-shape limits are engineering safeguards, not limits stated by the rulebook.
     max_message_length: int = 1950
     max_urls: int = 2
     max_mentions: int = 4
@@ -33,6 +33,8 @@ class ModerationPolicy:
 
     auto_delete: bool = False
     blocked_domains: tuple[str, ...] = ()
+    # Project-owned domains and explicitly approved destinations are exempt from B-9 link review.
+    allowed_domains: tuple[str, ...] = ()
     ignored_channels: tuple[int, ...] = ()
     trusted_roles: tuple[int, ...] = ()
 

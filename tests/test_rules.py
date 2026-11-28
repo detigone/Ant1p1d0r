@@ -10,6 +10,22 @@ def test_url_and_invite_detection():
     categories = {signal.category for signal in signals}
     assert Category.SPAM in categories
     assert Category.ADVERTISEMENT in categories
+    advertisement = next(signal for signal in signals if signal.category is Category.ADVERTISEMENT)
+    assert advertisement.score >= ModerationPolicy().advertisement_review_threshold
+
+
+def test_single_external_link_is_reviewed_for_b9():
+    result = RulesEngine().inspect("Visit https://unapproved.example")
+    advertisement = next(signal for signal in result if signal.category is Category.ADVERTISEMENT)
+    assert advertisement.score == 0.70
+
+
+def test_project_allowlisted_domains_are_not_flagged_for_b9():
+    policy = ModerationPolicy(allowed_domains=("erlcrussia.com",))
+    assert not any(
+        signal.category is Category.ADVERTISEMENT
+        for signal in RulesEngine().inspect("Read https://wiki.erlcrussia.com/rules", policy)
+    )
 
 
 def test_mention_flood_detection():
