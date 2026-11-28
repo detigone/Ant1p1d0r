@@ -72,7 +72,7 @@ class OnnxTextClassifier:
         if missing:
             raise ValueError(f"ONNX model is missing required inputs: {sorted(missing)}")
 
-    def classify(self, content: str) -> list[Signal]:
+    def predict_scores(self, content: str) -> dict[str, float]:
         encoded = self.tokenizer.encode(content)
         ids = encoded.ids[:self.max_length]
         mask = [1] * len(ids)
@@ -91,14 +91,20 @@ class OnnxTextClassifier:
         if not outputs:
             raise ValueError("ONNX model returned no outputs")
         scores = convert_model_output(outputs[0], self.output_mode)
+        if len(scores) != len(self.labels):
+            raise ValueError(
+                f"Model returned {len(scores)} scores for {len(self.labels)} configured labels"
+            )
+        return {label: float(score) for label, score in zip(self.labels, scores, strict=True)}
+
+    def classify(self, content: str) -> list[Signal]:
         signals = []
-        for index, score in enumerate(scores[:len(self.labels)]):
-            label = self.labels[index]
+        for label, score in self.predict_scores(content).items():
             category = LABEL_CATEGORIES.get(label)
-            if category is not None and float(score) >= self.threshold:
+            if category is not None and score >= self.threshold:
                 signals.append(Signal(
-                    category, min(0.95, float(score)),
-                    f"Local ONNX classifier predicted {label} ({float(score):.2f})",
+                    category, min(0.95, score),
+                    f"Local ONNX classifier predicted {label} ({score:.2f})",
                     "onnx",
                 ))
         return signals

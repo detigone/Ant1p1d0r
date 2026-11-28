@@ -14,7 +14,7 @@ The default configuration targets [onnx-community/rubert-tiny-toxicity-ONNX](htt
 
 The int8 ONNX weights are approximately 12 MB; the tokenizer is approximately 706 KB. The model card reports per-label ROC-AUC values on its development set, but those are not a guarantee of performance on this Discord server. The model is a Russian-language starter, not a universal multilingual classifier.
 
-## Download
+## Download and validate
 
 ```powershell
 python -m pip install -e ".[local-model]"
@@ -38,6 +38,23 @@ MODEL_OUTPUT_MODE=multilabel
 ```
 
 The label order must match the model output. `multilabel` applies an independent sigmoid to each logit. Do not use softmax for this model.
+
+## Evaluate against server data
+
+Prepare a UTF-8 JSONL file where each line contains the message text and all expected labels. Example:
+
+```json
+{"text":"Нейтральное сообщение","labels":["non-toxic"]}
+{"text":"Оскорбительное сообщение","labels":["insult","obscenity"]}
+```
+
+Use a dataset that the server owner is authorized to process. Remove usernames, IDs, invite tokens, and other personal data before evaluation.
+
+```powershell
+python scripts/evaluate_model.py --model models/rubert-tiny-toxicity-int8.onnx --tokenizer models/tokenizer.json --dataset data/evaluation.jsonl --threshold 0.72 --output-mode multilabel
+```
+
+The evaluator reports precision, recall and F1 per label. Compare multiple thresholds and prioritize false-positive control. Keep the bot in review mode while calibrating.
 
 ## Bundle contract
 
