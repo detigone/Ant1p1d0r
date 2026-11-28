@@ -3,7 +3,7 @@ services:
     build:
       context: .
       args:
-        INSTALL_LOCAL_MODEL: "false"
+        INSTALL_LOCAL_MODEL: "true"
     command: ["ant1p1d0r-bot"]
     env_file: .env
     restart: unless-stopped
@@ -17,7 +17,7 @@ services:
     build:
       context: .
       args:
-        INSTALL_LOCAL_MODEL: "false"
+        INSTALL_LOCAL_MODEL: "true"
     command: ["ant1p1d0r-api"]
     env_file: .env
     restart: unless-stopped

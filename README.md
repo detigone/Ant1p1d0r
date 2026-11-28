@@ -1,6 +1,6 @@
 # Ant1p1d0r
 
-**Ant1p1d0r** is a local-first hybrid moderation bot for Discord. It combines deterministic rules, an optional offline ONNX text classifier, per-user context analysis, per-guild policies, persistent moderation cases, staff actions, and a private REST API.
+**Ant1p1d0r** is a local-first hybrid moderation bot for Discord. It combines deterministic rules, an offline Russian ONNX text classifier, per-user context analysis, per-guild policies, persistent moderation cases, staff actions, and a private REST API.
 
 The project is in active MVP development. It is not yet a production-certified moderation service.
 
@@ -8,7 +8,7 @@ The project is in active MVP development. It is not yet a production-certified m
 
 - Rule engine for invite links, URL floods, mention floods, oversized messages, repeated-character spam, and high-confidence flood escalation.
 - Local lexical classification for Russian and English insult, threat, scam, advertisement, and excessive-uppercase signals.
-- Optional offline ONNX classifier with configurable multiclass or multilabel output handling.
+- Optional offline ONNX classifier, with a downloadable MIT-licensed Russian RuBERT-tiny model.
 - Context analysis for repeated messages and burst activity, with bounded in-memory state.
 - Per-guild blocked domains, ignored channels, trusted roles, thresholds, and message limits.
 - Explainable signals, bounded risk aggregation, moderation cases, case review, warnings, and action audit log.
@@ -35,6 +35,16 @@ Copy-Item .env.example .env
 
 Set `DISCORD_TOKEN` and replace `API_TOKEN` with a long random secret in `.env`. Never commit `.env`.
 
+## Download the local model
+
+```powershell
+python -m pip install -e ".[local-model]"
+python scripts/download_model.py
+python scripts/inspect_model.py --model models/rubert-tiny-toxicity-int8.onnx --tokenizer models/tokenizer.json
+```
+
+The model runs on CPU and does not call an inference API. Model files are excluded from Git. Read [the model guide](docs/LOCAL_MODEL.md) and evaluate false positives on server traffic before enabling enforcement.
+
 ## Run locally
 
 Run the bot and API in separate terminals:
@@ -46,22 +56,6 @@ ant1p1d0r-api
 
 The processes share the configured SQLite database. The API binds to `127.0.0.1:8080` by default.
 
-## Local neural model
-
-Install the optional runtime:
-
-```powershell
-python -m pip install -e ".[local-model]"
-```
-
-Set `LOCAL_MODEL_PATH`, `LOCAL_TOKENIZER_PATH`, `MODEL_LABELS`, and `MODEL_THRESHOLD`. See [Local ONNX model guide](docs/LOCAL_MODEL.md) and validate a model bundle before use:
-
-```powershell
-python scripts/inspect_model.py --model models/moderation.onnx --tokenizer models/tokenizer.json
-```
-
-Model files are intentionally excluded from Git. No paid inference API is required.
-
 ## Docker Compose
 
 Create `.env` first, then run:
@@ -71,7 +65,7 @@ docker compose up --build -d
 docker compose logs -f
 ```
 
-The API port is published on loopback only (`127.0.0.1:8080`). Put a reverse proxy with TLS and access controls in front of it if remote access is required. The database is stored in a named volume. If using a local model, mount the model files into `./models` and set `INSTALL_LOCAL_MODEL: "true"` under both Compose build arguments.
+The API port is published on loopback only (`127.0.0.1:8080`). Put a reverse proxy with TLS and access controls in front of it if remote access is required. The database is stored in a named volume. Compose installs the optional ONNX runtime and mounts `./models` read-only.
 
 ## API
 

@@ -112,13 +112,20 @@ class LocalClassifier:
         try:
             from ..settings import get_settings
             settings = get_settings()
-            if settings.local_model_path and settings.local_tokenizer_path:
-                self.model = OnnxTextClassifier(
-                    settings.local_model_path, settings.local_tokenizer_path,
-                    settings.model_labels.split(","), settings.model_threshold,
-                    settings.model_max_length, settings.model_output_mode,
-                )
-                log.info("Loaded local ONNX moderation model")
+            model_path = settings.local_model_path
+            tokenizer_path = settings.local_tokenizer_path
+            if model_path and tokenizer_path:
+                if model_path.is_file() and tokenizer_path.is_file():
+                    self.model = OnnxTextClassifier(
+                        model_path, tokenizer_path, settings.model_labels.split(","),
+                        settings.model_threshold, settings.model_max_length,
+                        settings.model_output_mode,
+                    )
+                    log.info("Loaded local ONNX moderation model: %s", model_path.name)
+                else:
+                    log.warning(
+                        "Local model is configured but files are missing; lexical fallback is active"
+                    )
         except Exception:
             log.exception("Could not load local ONNX model; using lexical classifier")
 
