@@ -14,7 +14,8 @@ def test_repeated_message_is_flagged():
     engine = ModerationEngine()
     kwargs = {"guild_id": 1, "channel_id": 2, "user_id": 4, "content": "same message"}
     engine.analyze(message_id=3, **kwargs)
-    result = engine.analyze(message_id=4, **kwargs)
+    engine.analyze(message_id=4, **kwargs)
+    result = engine.analyze(message_id=5, **kwargs)
     assert result.score > 0
     assert any(signal.source == "context" for signal in result.signals)
 

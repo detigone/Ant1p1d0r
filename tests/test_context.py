@@ -7,10 +7,12 @@ def test_duplicate_detection_is_scoped_to_guild_and_user():
     analyzer = ContextAnalyzer()
     first = analyzer.inspect(1, 10, "same")
     second = analyzer.inspect(1, 10, "same")
+    third = analyzer.inspect(1, 10, "same")
     other_member = analyzer.inspect(1, 11, "same")
     other_guild = analyzer.inspect(2, 10, "same")
     assert first == []
-    assert any(item.category is Category.FLOOD for item in second)
+    assert second == []
+    assert any(item.category is Category.FLOOD for item in third)
     assert other_member == []
     assert other_guild == []
 
