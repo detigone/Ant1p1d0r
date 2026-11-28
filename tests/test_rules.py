@@ -20,6 +20,12 @@ def test_single_external_link_is_reviewed_for_b9():
     assert advertisement.score == 0.70
 
 
+def test_bare_external_domain_is_reviewed_for_b9():
+    result = RulesEngine().inspect("Visit unapproved.example for details")
+    advertisement = next(signal for signal in result if signal.category is Category.ADVERTISEMENT)
+    assert advertisement.score == 0.70
+
+
 def test_bare_discord_invite_is_reviewed_for_b9():
     signals = RulesEngine().inspect("Join us: discord.gg/example")
     assert any(signal.category is Category.ADVERTISEMENT for signal in signals)

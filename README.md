@@ -4,6 +4,12 @@
 
 The project is in active MVP development. It is not yet a production-certified moderation service.
 
+## Name lore
+
+**A.N.T.1.P.1.D.0.R.** — *Automated Network Threat Inspection, Prevention, Intelligence, Detection, Observation & Response.*
+
+A deliberately overengineered expansion for a deliberately unserious name. The digits **1** and **0** stand in for **I** and **O**.
+
 ## Features
 
 - Rule engine for invite links, URL floods, mention floods, oversized messages, repeated-character spam, and high-confidence flood escalation.
