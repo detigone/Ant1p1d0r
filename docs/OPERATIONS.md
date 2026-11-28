@@ -18,9 +18,10 @@ Do not grant Administrator.
 1. Deploy with `MODERATION_MODE=review`.
 2. Collect detections during representative server traffic.
 3. Review cases and mark them confirmed or dismissed.
-4. Tune per-guild thresholds and detector settings.
-5. Enable automatic deletion only after false positives are understood.
-6. Keep the bot in review mode for categories that are not reliably detected.
+4. Inspect the review dismissal rate through `GET /api/v1/statistics`.
+5. Tune per-guild thresholds and detector settings.
+6. Enable automatic deletion only after false positives are understood.
+7. Keep the bot in review mode for categories that are not reliably detected.
 
 Automatic deletion requires all three conditions: `MODERATION_MODE=enforce`, guild policy `auto_delete=true`, and a high-confidence hard rule whose score reaches the configured delete threshold. Neural or lexical classification alone cannot trigger automatic deletion.
 
@@ -30,13 +31,19 @@ SQLite is stored at `DATABASE_PATH`. The database uses WAL mode. Bot and API pro
 
 `CASE_RETENTION_DAYS` defaults to 180. A daily bot task prunes old cases, case reviews, warnings and action records. This is a global retention policy, not a per-server setting.
 
-Back up the database using SQLite's online backup API:
+Create a consistent database backup:
 
 ```powershell
 python scripts/backup_db.py --database data/ant1p1d0r.sqlite3 --output backups
 ```
 
-Do not copy only the main database file while the application is running; WAL contents may still be active.
+Export cases for one server:
+
+```powershell
+python scripts/export_cases.py --guild-id 123456789012345678 --output exports/server-cases.json
+```
+
+Do not copy only the main database file while the application is running; WAL contents may still be active. Exports contain moderation evidence and should be handled as private server data.
 
 ## Secrets
 
