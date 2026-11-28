@@ -1,11 +1,11 @@
 from dataclasses import asdict
 from functools import lru_cache
 from secrets import compare_digest
+from typing import Literal
 
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from typing import Literal
 
 from .moderation.policy import ModerationPolicy
 from .settings import get_settings
@@ -57,6 +57,17 @@ app = FastAPI(title="Ant1p1d0r API", version="0.6.0",
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "ant1p1d0r-api"}
+
+
+@app.get("/ready")
+def readiness():
+    try:
+        database_ready = get_store().ping()
+    except Exception:
+        database_ready = False
+    if not database_ready:
+        raise HTTPException(status_code=503, detail="Database is unavailable")
+    return {"status": "ready", "database": "ok"}
 
 
 @app.get("/api/v1/cases", dependencies=[Depends(require_token)])

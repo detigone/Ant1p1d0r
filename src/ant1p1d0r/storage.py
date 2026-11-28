@@ -22,6 +22,10 @@ class CaseStore:
         connection.execute("PRAGMA foreign_keys=ON")
         return connection
 
+    def ping(self) -> bool:
+        with self._connect() as db:
+            return db.execute("SELECT 1").fetchone()[0] == 1
+
     def _initialize(self) -> None:
         with self._connect() as db:
             db.executescript("""
@@ -92,12 +96,8 @@ class CaseStore:
         for row in rows:
             item = json.loads(row["payload"])
             item["review"] = (
-                {
-                    "reviewer_id": row["reviewer_id"],
-                    "decision": row["decision"],
-                    "note": row["note"],
-                    "created_at": row["reviewed_at"],
-                }
+                {"reviewer_id": row["reviewer_id"], "decision": row["decision"],
+                 "note": row["note"], "created_at": row["reviewed_at"]}
                 if row["decision"] else None
             )
             items.append(item)
