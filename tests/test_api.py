@@ -45,9 +45,16 @@ def test_policy_validation_auth_review_and_statistics(monkeypatch, tmp_path):
                            json={"log_threshold": 0.9, "review_threshold": 0.5})
     assert invalid.status_code == 422
     valid = client.patch("/api/v1/guilds/1/policy", headers=headers,
-                         json={"blocked_domains": ["example.com"], "ignored_channels": [12]})
+                         json={
+                             "blocked_domains": ["example.com"],
+                             "ignored_channels": [12],
+                             "threat_review_threshold": 0.4,
+                             "mention_flood_review_threshold": 0.75,
+                         })
     assert valid.status_code == 200
     assert valid.json()["blocked_domains"] == ["example.com"]
+    assert valid.json()["threat_review_threshold"] == 0.4
+    assert valid.json()["mention_flood_review_threshold"] == 0.75
 
     store = api.get_store()
     store.save(ModerationResult(
