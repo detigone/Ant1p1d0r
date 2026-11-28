@@ -1,13 +1,13 @@
 import logging
 
 import discord
+from discord import app_commands
 from discord.ext import commands
 
 from .moderation.engine import ModerationEngine
 from .moderation.schemas import Action
 from .settings import get_settings
 from .storage import CaseStore
-
 
 log = logging.getLogger("ant1p1d0r")
 
@@ -22,6 +22,9 @@ class Ant1p1d0rBot(commands.Bot):
         self.engine = ModerationEngine()
         self.mode = settings.moderation_mode
 
+    async def setup_hook(self):
+        await self.tree.sync()
+
     async def on_ready(self):
         log.info("Connected as %s (%s)", self.user, self.user.id if self.user else "?")
 
@@ -29,23 +32,67 @@ class Ant1p1d0rBot(commands.Bot):
         if message.author.bot or message.guild is None:
             return
 
+        policy = self.store.get_policy(message.guild.id)
         result = self.engine.analyze(
             guild_id=message.guild.id,
             channel_id=message.channel.id,
             message_id=message.id,
             user_id=message.author.id,
             content=message.content,
+            policy=policy,
         )
         if result.action is not Action.IGNORE:
             self.store.save(result)
-            log.info(
-                "Moderation signal guild=%s user=%s score=%.3f action=%s",
-                message.guild.id, message.author.id, result.score, result.action.value,
-            )
+            log.info("Signal guild=%s user=%s score=%.3f action=%s",
+                     message.guild.id, message.author.id, result.score, result.action.value)
 
-        # Enforcement is deliberately disabled in the initial release.
-        # Review mode records signals; it never deletes or times out users.
+        if result.action is Action.DELETE and self.mode == "enforce":
+            if message.guild.me and message.guild.me.guild_permissions.manage_messages:
+                try:
+                    await message.delete()
+                    self.store.log_action(message.guild.id, self.user.id if self.user else None,
+                                          message.author.id, "auto_delete",
+                                          "; ".join(s.reason for s in result.signals))
+                except discord.HTTPException:
+                    log.exception("Failed to delete flagged message")
         await self.process_commands(message)
+
+
+bot = Ant1p1d0rBot()
+
+
+@bot.tree.command(name="ant1p1d0r", description="Show Ant1p1d0r moderation status")
+@app_commands.guild_only()
+@app_commands.default_permissions(manage_guild=True)
+async def status(interaction: discord.Interaction):
+    policy = bot.store.get_policy(interaction.guild_id)
+    embed = discord.Embed(title="Ant1p1d0r", color=discord.Color.blurple())
+    embed.add_field(name="Mode", value=bot.mode, inline=True)
+    embed.add_field(name="Review threshold", value=str(policy.review_threshold), inline=True)
+    embed.add_field(name="Automatic deletion", value="Enabled" if policy.auto_delete else "Disabled",
+                    inline=True)
+    embed.set_footer(text="Hybrid moderation • local-first")
+    await interaction.response.send_message(embed=embed, ephemeral=True)
+
+
+@bot.tree.command(name="ant1p1d0r_policy", description="Configure moderation thresholds")
+@app_commands.guild_only()
+@app_commands.default_permissions(manage_guild=True)
+@app_commands.describe(review_threshold="Risk score that sends a message to review (0.0–1.0)")
+async def set_review_threshold(interaction: discord.Interaction,
+                               review_threshold: app_commands.Range[float, 0.1, 1.0]):
+    policy = bot.store.get_policy(interaction.guild_id)
+    from dataclasses import replace
+    updated = replace(policy, review_threshold=float(review_threshold))
+    if updated.review_threshold < updated.log_threshold or updated.review_threshold > updated.delete_threshold:
+        await interaction.response.send_message(
+            "Threshold must be between the log and delete thresholds.", ephemeral=True
+        )
+        return
+    bot.store.set_policy(interaction.guild_id, updated)
+    await interaction.response.send_message(
+        f"Review threshold updated to {updated.review_threshold:.2f}.", ephemeral=True
+    )
 
 
 def run() -> None:
@@ -53,4 +100,4 @@ def run() -> None:
     if not settings.discord_token:
         raise RuntimeError("DISCORD_TOKEN is required")
     logging.basicConfig(level=settings.log_level.upper())
-    Ant1p1d0rBot().run(settings.discord_token)
+    bot.run(settings.discord_token)

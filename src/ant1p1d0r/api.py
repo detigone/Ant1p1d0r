@@ -1,9 +1,12 @@
+from dataclasses import asdict
 from functools import lru_cache
 from secrets import compare_digest
 
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
 
+from .moderation.policy import ModerationPolicy
 from .settings import get_settings
 from .storage import CaseStore
 
@@ -14,12 +17,33 @@ def get_store() -> CaseStore:
 
 
 def require_token(authorization: str = Header(default="")) -> None:
-    expected = f"Bearer {get_settings().api_token}"
-    if not compare_digest(authorization, expected) or get_settings().api_token == "change-me":
-        raise HTTPException(status_code=401, detail="Invalid or unconfigured API token")
+    configured = get_settings().api_token
+    if configured in {"", "change-me"}:
+        raise HTTPException(status_code=503, detail="API token is not configured")
+    if not compare_digest(authorization, f"Bearer {configured}"):
+        raise HTTPException(status_code=401, detail="Invalid API token")
 
 
-app = FastAPI(title="Ant1p1d0r API", version="0.1.0")
+class PolicyPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    log_threshold: float | None = Field(default=None, ge=0, le=1)
+    review_threshold: float | None = Field(default=None, ge=0, le=1)
+    delete_threshold: float | None = Field(default=None, ge=0, le=1)
+    max_message_length: int | None = Field(default=None, ge=100, le=4000)
+    max_urls: int | None = Field(default=None, ge=0, le=20)
+    max_mentions: int | None = Field(default=None, ge=0, le=50)
+    duplicate_window_seconds: float | None = Field(default=None, ge=1, le=120)
+    duplicate_limit: int | None = Field(default=None, ge=1, le=20)
+    burst_window_seconds: float | None = Field(default=None, ge=1, le=60)
+    burst_limit: int | None = Field(default=None, ge=2, le=50)
+    auto_delete: bool | None = None
+
+
+app = FastAPI(
+    title="Ant1p1d0r API",
+    version="0.2.0",
+    description="Private control and reporting API for the Ant1p1d0r Discord moderator.",
+)
 
 
 @app.get("/health")
@@ -35,6 +59,32 @@ def cases(guild_id: int | None = None, limit: int = Query(default=50, ge=1, le=2
 @app.get("/api/v1/statistics", dependencies=[Depends(require_token)])
 def statistics(guild_id: int | None = None):
     return {"actions": get_store().stats(guild_id=guild_id)}
+
+
+@app.get("/api/v1/guilds/{guild_id}/policy", dependencies=[Depends(require_token)])
+def get_policy(guild_id: int):
+    return asdict(get_store().get_policy(guild_id))
+
+
+@app.patch("/api/v1/guilds/{guild_id}/policy", dependencies=[Depends(require_token)])
+def patch_policy(guild_id: int, patch: PolicyPatch):
+    store = get_store()
+    current = asdict(store.get_policy(guild_id))
+    current.update(patch.model_dump(exclude_unset=True, exclude_none=True))
+    policy = ModerationPolicy(**current)
+    if not policy.log_threshold <= policy.review_threshold <= policy.delete_threshold:
+        raise HTTPException(
+            status_code=422,
+            detail="Thresholds must satisfy log_threshold <= review_threshold <= delete_threshold",
+        )
+    store.set_policy(guild_id, policy)
+    return asdict(policy)
+
+
+@app.get("/api/v1/guilds/{guild_id}/members/{user_id}/warnings",
+         dependencies=[Depends(require_token)])
+def warnings(guild_id: int, user_id: int):
+    return {"count": get_store().warning_count(guild_id, user_id)}
 
 
 def run() -> None:
