@@ -36,7 +36,8 @@ class RulesEngine:
             domain for domain in extract_domains(content)
             if not _domain_allowed(domain, policy.allowed_domains)
         ]
-        if external_domains:
+        invite_detected = bool(INVITE_RE.search(normalized))
+        if external_domains or invite_detected:
             reason = (
                 "Discord invite detected; verify whether the channel permits it"
                 if INVITE_RE.search(normalized)
