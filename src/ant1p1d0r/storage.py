@@ -26,55 +26,41 @@ class CaseStore:
         with self._connect() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS moderation_cases (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    guild_id INTEGER NOT NULL,
-                    channel_id INTEGER NOT NULL,
-                    message_id INTEGER NOT NULL UNIQUE,
-                    user_id INTEGER NOT NULL,
-                    score REAL NOT NULL,
-                    action TEXT NOT NULL,
-                    payload TEXT NOT NULL,
-                    created_at TEXT NOT NULL
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id INTEGER NOT NULL,
+                    channel_id INTEGER NOT NULL, message_id INTEGER NOT NULL UNIQUE,
+                    user_id INTEGER NOT NULL, score REAL NOT NULL, action TEXT NOT NULL,
+                    payload TEXT NOT NULL, created_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_cases_guild_created
                     ON moderation_cases(guild_id, created_at DESC);
                 CREATE TABLE IF NOT EXISTS guild_settings (
-                    guild_id INTEGER PRIMARY KEY,
-                    settings_json TEXT NOT NULL,
+                    guild_id INTEGER PRIMARY KEY, settings_json TEXT NOT NULL,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
                 CREATE TABLE IF NOT EXISTS warnings (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    guild_id INTEGER NOT NULL,
-                    user_id INTEGER NOT NULL,
-                    moderator_id INTEGER NOT NULL,
-                    reason TEXT NOT NULL,
-                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL, moderator_id INTEGER NOT NULL,
+                    reason TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
                 CREATE INDEX IF NOT EXISTS idx_warnings_member
                     ON warnings(guild_id, user_id, created_at DESC);
                 CREATE TABLE IF NOT EXISTS action_log (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    guild_id INTEGER NOT NULL,
-                    actor_id INTEGER,
-                    target_id INTEGER,
-                    action TEXT NOT NULL,
-                    reason TEXT NOT NULL,
-                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id INTEGER NOT NULL,
+                    actor_id INTEGER, target_id INTEGER, action TEXT NOT NULL,
+                    reason TEXT NOT NULL, metadata_json TEXT NOT NULL DEFAULT '{}',
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
             """)
 
     def save(self, result: ModerationResult) -> None:
-        payload = result.to_dict()
         with self._connect() as db:
             db.execute(
                 """INSERT OR IGNORE INTO moderation_cases
-                (guild_id, channel_id, message_id, user_id, score, action, payload, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (guild_id,channel_id,message_id,user_id,score,action,payload,created_at)
+                VALUES (?,?,?,?,?,?,?,?)""",
                 (result.guild_id, result.channel_id, result.message_id, result.user_id,
-                 result.score, result.action.value, json.dumps(payload, ensure_ascii=False),
-                 result.created_at),
+                 result.score, result.action.value,
+                 json.dumps(result.to_dict(), ensure_ascii=False), result.created_at),
             )
 
     def list_cases(self, guild_id: int | None = None, limit: int = 50) -> list[dict[str, Any]]:
@@ -108,22 +94,26 @@ class CaseStore:
 
     def get_policy(self, guild_id: int) -> ModerationPolicy:
         with self._connect() as db:
-            row = db.execute("SELECT settings_json FROM guild_settings WHERE guild_id = ?",
+            row = db.execute("SELECT settings_json FROM guild_settings WHERE guild_id=?",
                              (guild_id,)).fetchone()
         if not row:
             return ModerationPolicy()
         raw = json.loads(row["settings_json"])
         allowed = ModerationPolicy.__dataclass_fields__
-        return ModerationPolicy(**{key: value for key, value in raw.items() if key in allowed})
+        values = {key: value for key, value in raw.items() if key in allowed}
+        for key in ("blocked_domains", "ignored_channels", "trusted_roles"):
+            if key in values:
+                values[key] = tuple(values[key])
+        return ModerationPolicy(**values)
 
     def set_policy(self, guild_id: int, policy: ModerationPolicy) -> None:
         from dataclasses import asdict
         with self._connect() as db:
             db.execute(
-                """INSERT INTO guild_settings(guild_id, settings_json, updated_at)
-                VALUES (?, ?, CURRENT_TIMESTAMP)
+                """INSERT INTO guild_settings(guild_id,settings_json,updated_at)
+                VALUES (?,?,CURRENT_TIMESTAMP)
                 ON CONFLICT(guild_id) DO UPDATE SET
-                    settings_json=excluded.settings_json, updated_at=CURRENT_TIMESTAMP""",
+                settings_json=excluded.settings_json,updated_at=CURRENT_TIMESTAMP""",
                 (guild_id, json.dumps(asdict(policy))),
             )
 
@@ -146,7 +136,7 @@ class CaseStore:
     def list_warnings(self, guild_id: int, user_id: int, limit: int = 10) -> list[dict[str, Any]]:
         with self._connect() as db:
             rows = db.execute(
-                """SELECT id, moderator_id, reason, created_at FROM warnings
+                """SELECT id,moderator_id,reason,created_at FROM warnings
                 WHERE guild_id=? AND user_id=? ORDER BY id DESC LIMIT ?""",
                 (guild_id, user_id, max(1, min(limit, 50))),
             ).fetchall()
