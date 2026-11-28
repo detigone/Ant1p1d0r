@@ -6,10 +6,10 @@ from .policy import ModerationPolicy
 from .schemas import Category, Signal
 
 
-URL_RE = re.compile(r"(?:https?://|www\\.)", re.IGNORECASE)
-INVITE_RE = re.compile(r"(?:discord\\.gg/|discord(?:app)?\\.com/invite/)", re.IGNORECASE)
-REPEATED_CHAR_RE = re.compile(r"(.)\\1{19,}", re.IGNORECASE)
-MENTION_RE = re.compile(r"<@!?([0-9]+)>|<@&([0-9]+)>|@(everyone|here)\\b", re.IGNORECASE)
+URL_RE = re.compile(r"(?:https?://|www\.)", re.IGNORECASE)
+INVITE_RE = re.compile(r"(?:discord\.gg/|discord(?:app)?\.com/invite/)", re.IGNORECASE)
+REPEATED_CHAR_RE = re.compile(r"(.)\1{19,}", re.IGNORECASE)
+MENTION_RE = re.compile(r"<@!?([0-9]+)>|<@&([0-9]+)>|@(everyone|here)\b", re.IGNORECASE)
 
 
 def _domain_allowed(domain: str, allowed_domains: tuple[str, ...]) -> bool:
@@ -28,7 +28,7 @@ class RulesEngine:
         signals: list[Signal] = []
         url_count = len(URL_RE.findall(normalized))
         mention_count = len(MENTION_RE.findall(content))
-        has_mass_mention = bool(re.search(r"@(everyone|here)\\b", content, re.IGNORECASE))
+        has_mass_mention = bool(re.search(r"@(everyone|here)\b", content, re.IGNORECASE))
 
         # B-9 prohibits promotion/direction to external resources. Since intent is
         # difficult to infer reliably, unknown external destinations go to review.
