@@ -41,7 +41,7 @@ Content-Type: application/json
 }
 ```
 
-Allowed decisions: `confirmed` and `dismissed`. A later review replaces the previous decision for that case. The API records who reviewed it and when.
+Allowed decisions: `confirmed` and `dismissed`. A later review replaces the previous decision for that case. The API records who reviewed it and when, and writes the adjudication to the action audit log.
 
 ## Statistics and audit history
 
@@ -50,7 +50,14 @@ GET /api/v1/statistics?guild_id=123
 GET /api/v1/guilds/{guild_id}/actions?limit=50
 ```
 
-Statistics aggregate detector outcomes. The action log records staff actions and case adjudication events.
+Statistics returns:
+
+- `actions`: detector outcome counts (`log`, `review`, and other action values).
+- `reviews`: moderator-confirmed and dismissed case counts.
+- `reviewed_cases`: total cases with a moderator decision.
+- `dismissal_rate`: dismissed / reviewed cases, or `null` before any cases have been reviewed.
+
+The dismissal rate is a calibration signal, not a model accuracy score: reviewed cases are a moderator-selected sample, not a random test set. The action log records staff actions and case adjudication events.
 
 ## Guild policy
 
