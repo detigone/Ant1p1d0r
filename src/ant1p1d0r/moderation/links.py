@@ -5,9 +5,9 @@ from .normalize import normalize_text
 from .schemas import Category, Signal
 
 URL_PATTERN = re.compile(
-    r"(?:https?://|www\\.)[^\\s<>()]+|"
-    r"(?<![@\\w.-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}"
-    r"(?::\\d{1,5})?(?:/[^\\s<>()]*)?",
+    r"(?:https?://|www\.)[^\s<>()]+|"
+    r"(?<![@\w.-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}"
+    r"(?::\d{1,5})?(?:/[^\s<>()]*)?",
     re.IGNORECASE,
 )
 TRAILING_URL_PUNCTUATION = ".,!?;:]}’”\"'"
