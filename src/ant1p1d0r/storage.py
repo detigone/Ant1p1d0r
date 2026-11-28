@@ -52,6 +52,14 @@ class CaseStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_action_log_guild_created
                     ON action_log(guild_id, created_at DESC);
+                CREATE TABLE IF NOT EXISTS case_reviews (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id INTEGER NOT NULL,
+                    message_id INTEGER NOT NULL, reviewer_id INTEGER NOT NULL,
+                    decision TEXT NOT NULL CHECK(decision IN ('confirmed','dismissed')),
+                    note TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(guild_id, message_id)
+                );
             """)
 
     def save(self, result: ModerationResult) -> None:
@@ -83,6 +91,31 @@ class CaseStore:
                 (message_id, guild_id),
             ).fetchone()
         return json.loads(row["payload"]) if row else None
+
+    def review_case(self, guild_id: int, message_id: int, reviewer_id: int,
+                    decision: str, note: str = "") -> dict[str, Any]:
+        if decision not in {"confirmed", "dismissed"}:
+            raise ValueError("Unsupported case review decision")
+        if self.get_case(message_id, guild_id) is None:
+            raise LookupError("Moderation case does not exist")
+        with self._connect() as db:
+            db.execute(
+                """INSERT INTO case_reviews(guild_id,message_id,reviewer_id,decision,note)
+                VALUES(?,?,?,?,?)
+                ON CONFLICT(guild_id,message_id) DO UPDATE SET
+                    reviewer_id=excluded.reviewer_id, decision=excluded.decision,
+                    note=excluded.note, created_at=CURRENT_TIMESTAMP""",
+                (guild_id, message_id, reviewer_id, decision, note[:500]),
+            )
+        return self.get_case_review(guild_id, message_id) or {}
+
+    def get_case_review(self, guild_id: int, message_id: int) -> dict[str, Any] | None:
+        with self._connect() as db:
+            row = db.execute(
+                """SELECT reviewer_id,decision,note,created_at FROM case_reviews
+                WHERE guild_id=? AND message_id=?""", (guild_id, message_id)
+            ).fetchone()
+        return dict(row) if row else None
 
     def stats(self, guild_id: int | None = None) -> dict[str, int]:
         query, params = "SELECT action, COUNT(*) AS count FROM moderation_cases", []
