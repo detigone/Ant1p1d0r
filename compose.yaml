@@ -1,6 +1,9 @@
 services:
   bot:
-    build: .
+    build:
+      context: .
+      args:
+        INSTALL_LOCAL_MODEL: "false"
     command: ["ant1p1d0r-bot"]
     env_file: .env
     restart: unless-stopped
@@ -11,7 +14,10 @@ services:
       DATABASE_PATH: /app/data/ant1p1d0r.sqlite3
 
   api:
-    build: .
+    build:
+      context: .
+      args:
+        INSTALL_LOCAL_MODEL: "false"
     command: ["ant1p1d0r-api"]
     env_file: .env
     restart: unless-stopped

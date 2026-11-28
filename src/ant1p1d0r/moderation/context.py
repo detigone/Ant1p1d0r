@@ -1,4 +1,4 @@
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 from time import monotonic
 
 from .normalize import normalize_text
@@ -7,17 +7,26 @@ from .schemas import Category, Signal
 
 
 class ContextAnalyzer:
-    """Tracks short-lived per-user patterns by guild and user."""
+    """Bounded short-lived per-user message history."""
 
-    def __init__(self):
-        self._messages: dict[tuple[int, int], deque[tuple[float, str]]] = defaultdict(deque)
+    def __init__(self, max_tracked_users: int = 50_000):
+        self.max_tracked_users = max_tracked_users
+        self._messages: OrderedDict[tuple[int, int], deque[tuple[float, str]]] = OrderedDict()
 
     def inspect(self, guild_id: int, user_id: int, content: str,
                 policy: ModerationPolicy | None = None) -> list[Signal]:
         policy = policy or ModerationPolicy()
         now = monotonic()
         key = (guild_id, user_id)
-        queue = self._messages[key]
+        queue = self._messages.get(key)
+        if queue is None:
+            queue = deque()
+            self._messages[key] = queue
+            if len(self._messages) > self.max_tracked_users:
+                self._messages.popitem(last=False)
+        else:
+            self._messages.move_to_end(key)
+
         max_window = max(policy.duplicate_window_seconds, policy.burst_window_seconds)
         while queue and now - queue[0][0] > max_window:
             queue.popleft()
