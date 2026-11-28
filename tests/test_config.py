@@ -1,7 +1,11 @@
+import runpy
 from pathlib import Path
 
 from ant1p1d0r.settings import Settings
-from scripts.check_config import inspect_settings
+
+inspect_settings = runpy.run_path(
+    str(Path(__file__).resolve().parents[1] / "scripts" / "check_config.py")
+)["inspect_settings"]
 
 
 def test_config_reports_missing_secrets_without_exposing_them(tmp_path):

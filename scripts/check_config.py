@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
-from pathlib import Path
 
 from ant1p1d0r.settings import Settings, get_settings
 
