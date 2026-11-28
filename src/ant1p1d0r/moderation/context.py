@@ -45,7 +45,7 @@ class ContextAnalyzer:
         if duplicate_count >= policy.duplicate_limit:
             signals.append(Signal(Category.FLOOD, min(0.96, 0.72 + duplicate_count * 0.06),
                                   "Repeated identical message", "context"))
-        if burst_count >= policy.burst_limit:
+        if burst_count + 1 >= policy.burst_limit:
             signals.append(Signal(Category.FLOOD, 0.78, "High message rate in short window", "context"))
 
         queue.append((now, normalized))
