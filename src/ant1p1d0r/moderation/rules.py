@@ -5,9 +5,10 @@ from .policy import ModerationPolicy
 from .schemas import Category, Signal
 
 
-URL_RE = re.compile(r"(?:https?://|www\\.)", re.IGNORECASE)
-INVITE_RE = re.compile(r"(?:discord\\.gg/|discord(?:app)?\\.com/invite/)", re.IGNORECASE)
-REPEATED_CHAR_RE = re.compile(r"(.)\\1{11,}", re.IGNORECASE)
+URL_RE = re.compile(r"(?:https?://|www\.)", re.IGNORECASE)
+INVITE_RE = re.compile(r"(?:discord\.gg/|discord(?:app)?\.com/invite/)", re.IGNORECASE)
+REPEATED_CHAR_RE = re.compile(r"(.)\1{11,}", re.IGNORECASE)
+MENTION_RE = re.compile(r"<@!?\d+>|<@&\d+>")
 
 
 class RulesEngine:
@@ -16,7 +17,7 @@ class RulesEngine:
         normalized = normalize_text(content)
         signals: list[Signal] = []
         url_count = len(URL_RE.findall(normalized))
-        mention_count = len(re.findall(r"<@!?\\d+>|<@&\\d+>", content))
+        mention_count = len(MENTION_RE.findall(content))
 
         if url_count > policy.max_urls:
             signals.append(Signal(Category.SPAM, 0.76, "URL count exceeds server limit", "rules"))

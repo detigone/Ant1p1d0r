@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 from .normalize import normalize_text
 from .schemas import Category, Signal
 
-URL_PATTERN = re.compile(r"(?:https?://|www\\.)[^\\s<>()]+", re.IGNORECASE)
+URL_PATTERN = re.compile(r"(?:https?://|www\.)[^\s<>()]+", re.IGNORECASE)
 
 
 def extract_domains(content: str) -> list[str]:
