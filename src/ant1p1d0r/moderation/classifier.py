@@ -18,6 +18,8 @@ LABEL_CATEGORIES = {
     "toxic": Category.TOXICITY,
     "toxicity": Category.TOXICITY,
     "insult": Category.TOXICITY,
+    "obscenity": Category.TOXICITY,
+    "dangerous": Category.TOXICITY,
     "threat": Category.THREAT,
     "scam": Category.SCAM,
     "advertisement": Category.ADVERTISEMENT,

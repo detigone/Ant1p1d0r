@@ -5,7 +5,8 @@ __pycache__/
 venv/
 .env
 data/
-models/*.onnx
+models/*
+!models/.gitkeep
 .pytest_cache/
 .ruff_cache/
 .coverage

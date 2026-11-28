@@ -1,6 +1,43 @@
 # Local ONNX classifier
 
-Ant1p1d0r can run a neural text classifier entirely on the machine hosting the bot. It does not send message content to an inference provider.
+Ant1p1d0r runs inference on the machine hosting the bot. Message content is not sent to an inference provider and no paid AI API is required.
+
+## Recommended starter model: Russian RuBERT-tiny
+
+The default configuration targets [onnx-community/rubert-tiny-toxicity-ONNX](https://huggingface.co/onnx-community/rubert-tiny-toxicity-ONNX), an MIT-licensed ONNX export of a model fine-tuned for short, informal Russian social-media text. It predicts five multilabel scores in this order:
+
+1. `non-toxic`
+2. `insult`
+3. `obscenity`
+4. `threat`
+5. `dangerous`
+
+The int8 ONNX weights are approximately 12 MB; the tokenizer is approximately 706 KB. The model card reports per-label ROC-AUC values on its development set, but those are not a guarantee of performance on this Discord server. The model is a Russian-language starter, not a universal multilingual classifier.
+
+## Download
+
+```powershell
+python -m pip install -e ".[local-model]"
+python scripts/download_model.py
+python scripts/inspect_model.py --model models/rubert-tiny-toxicity-int8.onnx --tokenizer models/tokenizer.json --max-length 256
+```
+
+The downloader retrieves the model and tokenizer from Hugging Face. Model binaries are not committed to this repository. Check the upstream model card and license before redistribution.
+
+## Configure
+
+The supplied `.env.example` contains the matching defaults:
+
+```dotenv
+LOCAL_MODEL_PATH=models/rubert-tiny-toxicity-int8.onnx
+LOCAL_TOKENIZER_PATH=models/tokenizer.json
+MODEL_LABELS=non-toxic,insult,obscenity,threat,dangerous
+MODEL_THRESHOLD=0.72
+MODEL_MAX_LENGTH=256
+MODEL_OUTPUT_MODE=multilabel
+```
+
+The label order must match the model output. `multilabel` applies an independent sigmoid to each logit. Do not use softmax for this model.
 
 ## Bundle contract
 
@@ -10,44 +47,12 @@ The configured model must:
 - Accept `input_ids` and `attention_mask` as rank-2 integer tensors.
 - Optionally accept `token_type_ids`.
 - Return one classification tensor as the first output.
-- Use the exact label order configured in `MODEL_LABELS`.
-- Have a tokenizer exported as Hugging Face Tokenizers `tokenizer.json`.
+- Have a Hugging Face Tokenizers `tokenizer.json`.
 
-The current adapter targets fixed-length inputs and pads with the tokenizer's `[PAD]` token (or ID 0 if absent).
+The adapter pads with the tokenizer's `[PAD]` token (or ID 0 if absent). The inspection script runs a CPU inference pass and reports input/output names and shapes.
 
-## Install and validate
+## Evaluation before enforcement
 
-```powershell
-python -m pip install -e ".[local-model]"
-python scripts/inspect_model.py --model models/moderation.onnx --tokenizer models/tokenizer.json --max-length 256
-```
+Start in `MODERATION_MODE=review`. Test with consented, representative server messages, including quoted insults, friendly banter, slang, misspellings, sarcasm, neutral disagreement, and adversarial obfuscation. Record precision, recall, false-positive rate, latency, and memory use. Tune thresholds per category if the model is later extended to support per-label thresholds.
 
-The inspection script runs a real CPU inference pass and reports tensor names and shapes. Do not configure a model until this smoke test succeeds.
-
-## Configure
-
-```dotenv
-LOCAL_MODEL_PATH=models/moderation.onnx
-LOCAL_TOKENIZER_PATH=models/tokenizer.json
-MODEL_LABELS=spam,toxicity,advertisement
-MODEL_THRESHOLD=0.72
-MODEL_MAX_LENGTH=256
-MODEL_OUTPUT_MODE=auto
-```
-
-Label order is model-specific. It must match the model's training/export metadata, not an assumed order.
-
-## Output modes
-
-- `auto`: preserve normalized probability vectors; otherwise apply softmax.
-- `probabilities`: use output values as probabilities without transformation.
-- `multiclass`: apply softmax to logits.
-- `multilabel`: apply independent sigmoid functions to logits.
-
-Use `multilabel` only when the model was trained with independent labels. Softmax is not suitable for multilabel classification.
-
-## Model selection checklist
-
-Evaluate candidate models on representative, consented server messages before production. Check Russian slang, misspellings, quoted speech, sarcasm, neutral disagreement, and adversarial obfuscation. Record precision and recall per label, false-positive rate, latency, memory use, and license. Never infer a moderation violation from a person's identity or protected characteristics.
-
-The built-in lexical classifier remains active as a deterministic fallback if the ONNX model is missing or inference fails.
+The built-in lexical classifier remains active as a deterministic fallback if model files are absent or inference fails. Neural signals are advisory and do not independently trigger automatic deletion.
