@@ -37,9 +37,12 @@ class PolicyPatch(BaseModel):
     burst_window_seconds: float | None = Field(default=None, ge=1, le=60)
     burst_limit: int | None = Field(default=None, ge=2, le=50)
     auto_delete: bool | None = None
+    blocked_domains: list[str] | None = Field(default=None, max_length=100)
+    ignored_channels: list[int] | None = Field(default=None, max_length=100)
+    trusted_roles: list[int] | None = Field(default=None, max_length=100)
 
 
-app = FastAPI(title="Ant1p1d0r API", version="0.3.0",
+app = FastAPI(title="Ant1p1d0r API", version="0.4.0",
               description="Private control and reporting API for Ant1p1d0r.")
 
 
@@ -75,7 +78,11 @@ def get_policy(guild_id: int):
 def patch_policy(guild_id: int, patch: PolicyPatch):
     store = get_store()
     current = asdict(store.get_policy(guild_id))
-    current.update(patch.model_dump(exclude_unset=True, exclude_none=True))
+    updates = patch.model_dump(exclude_unset=True, exclude_none=True)
+    for key in ("blocked_domains", "ignored_channels", "trusted_roles"):
+        if key in updates:
+            updates[key] = tuple(updates[key])
+    current.update(updates)
     policy = ModerationPolicy(**current)
     if not policy.log_threshold <= policy.review_threshold <= policy.delete_threshold:
         raise HTTPException(status_code=422, detail="Thresholds must satisfy log ≤ review ≤ delete")
