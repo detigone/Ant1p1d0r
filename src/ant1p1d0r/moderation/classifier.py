@@ -8,11 +8,18 @@ log = logging.getLogger(__name__)
 
 TOXIC_TERMS = {"idiot", "moron", "шлюха", "дебил", "идиот", "тупой", "заткнись"}
 AD_TERMS = {"купить подписчиков", "заходи на мой сервер", "promo code", "реферальная ссылка"}
+THREAT_PHRASES = {"убью тебя", "я тебя найду", "тебе конец", "пожалеешь что родился"}
+SCAM_PHRASES = {
+    "скинь код из смс", "отправь код подтверждения", "введи пароль для проверки",
+    "переведи деньги для получения", "вы выиграли приз", "подтверди аккаунт по ссылке",
+}
 LABEL_CATEGORIES = {
     "spam": Category.SPAM,
     "toxic": Category.TOXICITY,
     "toxicity": Category.TOXICITY,
     "insult": Category.TOXICITY,
+    "threat": Category.THREAT,
+    "scam": Category.SCAM,
     "advertisement": Category.ADVERTISEMENT,
     "ad": Category.ADVERTISEMENT,
 }
@@ -105,12 +112,9 @@ class LocalClassifier:
             settings = get_settings()
             if settings.local_model_path and settings.local_tokenizer_path:
                 self.model = OnnxTextClassifier(
-                    settings.local_model_path,
-                    settings.local_tokenizer_path,
-                    settings.model_labels.split(","),
-                    settings.model_threshold,
-                    settings.model_max_length,
-                    settings.model_output_mode,
+                    settings.local_model_path, settings.local_tokenizer_path,
+                    settings.model_labels.split(","), settings.model_threshold,
+                    settings.model_max_length, settings.model_output_mode,
                 )
                 log.info("Loaded local ONNX moderation model")
         except Exception:
@@ -131,4 +135,17 @@ class LocalClassifier:
         if any(term in text for term in AD_TERMS):
             signals.append(Signal(Category.ADVERTISEMENT, 0.55,
                                   "Promotional phrase detected", "local_lexicon"))
+        if any(phrase in text for phrase in THREAT_PHRASES):
+            signals.append(Signal(Category.THREAT, 0.82,
+                                  "Potential direct threat phrase", "local_lexicon"))
+        if any(phrase in text for phrase in SCAM_PHRASES):
+            signals.append(Signal(Category.SCAM, 0.68,
+                                  "Potential credential or payment scam wording", "local_lexicon"))
+
+        letters = [char for char in content if char.isalpha()]
+        if len(letters) >= 30:
+            uppercase_ratio = sum(char.isupper() for char in letters) / len(letters)
+            if uppercase_ratio >= 0.88:
+                signals.append(Signal(Category.CAPS_SPAM, 0.46,
+                                      "Unusually high uppercase ratio", "local_lexicon"))
         return signals
