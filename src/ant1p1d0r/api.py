@@ -88,12 +88,19 @@ def case_detail(guild_id: int, message_id: int):
 @app.post("/api/v1/cases/{guild_id}/{message_id}/review",
           dependencies=[Depends(require_token)])
 def review_case(guild_id: int, message_id: int, body: CaseReviewRequest):
+    store = get_store()
     try:
-        return get_store().review_case(
+        review = store.review_case(
             guild_id, message_id, body.reviewer_id, body.decision, body.note
         )
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
+    store.log_action(
+        guild_id, body.reviewer_id, None, "case_review",
+        body.note or body.decision,
+        {"message_id": message_id, "decision": body.decision},
+    )
+    return review
 
 
 @app.get("/api/v1/statistics", dependencies=[Depends(require_token)])
