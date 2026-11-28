@@ -48,6 +48,7 @@ class PolicyPatch(BaseModel):
     burst_limit: int | None = Field(default=None, ge=2, le=50)
     auto_delete: bool | None = None
     blocked_domains: list[str] | None = Field(default=None, max_length=100)
+    allowed_domains: list[str] | None = Field(default=None, max_length=100)
     ignored_channels: list[int] | None = Field(default=None, max_length=100)
     trusted_roles: list[int] | None = Field(default=None, max_length=100)
 
