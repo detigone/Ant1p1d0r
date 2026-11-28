@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     model_labels: str = "spam,toxicity,advertisement"
     model_threshold: float = 0.72
     model_max_length: int = 256
+    model_output_mode: str = "auto"
 
 
 @lru_cache

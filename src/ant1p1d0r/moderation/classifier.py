@@ -6,10 +6,7 @@ from .schemas import Category, Signal
 
 log = logging.getLogger(__name__)
 
-# Conservative lexical signals. These are indicators for review, not standalone proof.
-TOXIC_TERMS = {
-    "idiot", "moron", "шлюха", "дебил", "идиот", "тупой", "заткнись",
-}
+TOXIC_TERMS = {"idiot", "moron", "шлюха", "дебил", "идиот", "тупой", "заткнись"}
 AD_TERMS = {"купить подписчиков", "заходи на мой сервер", "promo code", "реферальная ссылка"}
 LABEL_CATEGORIES = {
     "spam": Category.SPAM,
@@ -21,11 +18,31 @@ LABEL_CATEGORIES = {
 }
 
 
+def convert_model_output(values, mode: str = "auto"):
+    """Convert ONNX output to probabilities for multiclass or multilabel heads."""
+    import numpy as np
+
+    scores = np.asarray(values, dtype=float).reshape(-1)
+    if not scores.size:
+        return scores
+    if mode == "probabilities" or (
+        mode == "auto" and np.all(scores >= 0) and np.all(scores <= 1)
+        and np.isclose(float(scores.sum()), 1.0, atol=0.03)
+    ):
+        return scores
+    if mode == "multilabel":
+        return 1.0 / (1.0 + np.exp(-np.clip(scores, -40, 40)))
+    shifted = scores - scores.max()
+    exp = np.exp(shifted)
+    return exp / exp.sum()
+
+
 class OnnxTextClassifier:
     """Optional offline ONNX text classifier; model and tokenizer files stay on the host."""
 
     def __init__(self, model_path: Path, tokenizer_path: Path, labels: list[str],
-                 threshold: float = 0.72, max_length: int = 256):
+                 threshold: float = 0.72, max_length: int = 256,
+                 output_mode: str = "auto"):
         import numpy as np
         import onnxruntime as ort
         from tokenizers import Tokenizer
@@ -33,11 +50,18 @@ class OnnxTextClassifier:
         self.np = np
         self.tokenizer = Tokenizer.from_file(str(tokenizer_path))
         self.session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
-        self.labels = labels
+        self.labels = [label.strip().casefold() for label in labels]
         self.threshold = threshold
         self.max_length = max_length
+        self.output_mode = output_mode
         self.input_names = {item.name for item in self.session.get_inputs()}
-        self.pad_id = self.tokenizer.token_to_id("[PAD]") or 0
+        self.pad_id = self.tokenizer.token_to_id("[PAD]")
+        if self.pad_id is None:
+            self.pad_id = 0
+        required = {"input_ids", "attention_mask"}
+        missing = required - self.input_names
+        if missing:
+            raise ValueError(f"ONNX model is missing required inputs: {sorted(missing)}")
 
     def classify(self, content: str) -> list[Signal]:
         encoded = self.tokenizer.encode(content)
@@ -53,17 +77,14 @@ class OnnxTextClassifier:
         if "token_type_ids" in self.input_names:
             inputs["token_type_ids"] = self.np.zeros((1, self.max_length), dtype=self.np.int64)
 
-        logits = self.session.run(None, {key: value for key, value in inputs.items()
-                                         if key in self.input_names})[0]
-        scores = self.np.asarray(logits).reshape(-1).astype(float)
-        # Handle logits as well as already-normalized probabilities.
-        if scores.size and (scores.min() < 0 or scores.max() > 1):
-            scores = self.np.exp(scores - scores.max())
-            scores = scores / scores.sum()
-
+        outputs = self.session.run(None, {key: value for key, value in inputs.items()
+                                          if key in self.input_names})
+        if not outputs:
+            raise ValueError("ONNX model returned no outputs")
+        scores = convert_model_output(outputs[0], self.output_mode)
         signals = []
         for index, score in enumerate(scores[:len(self.labels)]):
-            label = self.labels[index].strip().casefold()
+            label = self.labels[index]
             category = LABEL_CATEGORIES.get(label)
             if category is not None and float(score) >= self.threshold:
                 signals.append(Signal(
@@ -75,7 +96,7 @@ class OnnxTextClassifier:
 
 
 class LocalClassifier:
-    """Offline hybrid classifier: optional ONNX model plus deterministic fallback rules."""
+    """Offline hybrid classifier: optional ONNX model plus deterministic lexical fallback."""
 
     def __init__(self):
         self.model = None
@@ -89,6 +110,7 @@ class LocalClassifier:
                     settings.model_labels.split(","),
                     settings.model_threshold,
                     settings.model_max_length,
+                    settings.model_output_mode,
                 )
                 log.info("Loaded local ONNX moderation model")
         except Exception:
