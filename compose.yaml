@@ -6,8 +6,7 @@ services:
     restart: unless-stopped
     volumes:
       - ant1p1d0r-data:/app/data
-    depends_on:
-      - api
+      - ./models:/app/models:ro
     environment:
       DATABASE_PATH: /app/data/ant1p1d0r.sqlite3
 

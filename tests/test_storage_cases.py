@@ -16,3 +16,5 @@ def test_case_roundtrip_and_lookup(tmp_path):
 def test_action_log_accepts_metadata(tmp_path):
     store = CaseStore(tmp_path / "cases.sqlite3")
     store.log_action(1, 2, 3, "warning", "test", {"warning_id": 7})
+    action = store.list_actions(1)[0]
+    assert action["metadata"]["warning_id"] == 7

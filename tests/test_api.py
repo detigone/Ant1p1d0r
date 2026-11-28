@@ -1,8 +1,6 @@
 from fastapi.testclient import TestClient
 
-from ant1p1d0r.api import app, get_store
-from ant1p1d0r.settings import get_settings
-from ant1p1d0r.storage import CaseStore
+from ant1p1d0r.api import app
 
 
 def test_health_is_public():
@@ -27,8 +25,11 @@ def test_policy_validation_and_auth(monkeypatch, tmp_path):
     client = TestClient(app)
     headers = {"Authorization": "Bearer test-secret"}
     assert client.get("/api/v1/guilds/1/policy", headers=headers).status_code == 200
-    invalid = client.patch("/api/v1/guilds/1/policy",
-                           headers=headers,
+    invalid = client.patch("/api/v1/guilds/1/policy", headers=headers,
                            json={"log_threshold": 0.9, "review_threshold": 0.5})
     assert invalid.status_code == 422
+    valid = client.patch("/api/v1/guilds/1/policy", headers=headers,
+                         json={"blocked_domains": ["example.com"], "ignored_channels": [12]})
+    assert valid.status_code == 200
+    assert valid.json()["blocked_domains"] == ["example.com"]
     api.get_store.cache_clear()

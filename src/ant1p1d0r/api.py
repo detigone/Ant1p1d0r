@@ -42,7 +42,7 @@ class PolicyPatch(BaseModel):
     trusted_roles: list[int] | None = Field(default=None, max_length=100)
 
 
-app = FastAPI(title="Ant1p1d0r API", version="0.4.0",
+app = FastAPI(title="Ant1p1d0r API", version="0.5.0",
               description="Private control and reporting API for Ant1p1d0r.")
 
 
@@ -95,6 +95,11 @@ def patch_policy(guild_id: int, patch: PolicyPatch):
 def warnings(guild_id: int, user_id: int):
     return {"count": get_store().warning_count(guild_id, user_id),
             "items": get_store().list_warnings(guild_id, user_id)}
+
+
+@app.get("/api/v1/guilds/{guild_id}/actions", dependencies=[Depends(require_token)])
+def action_log(guild_id: int, limit: int = Query(default=50, ge=1, le=200)):
+    return {"items": get_store().list_actions(guild_id, limit)}
 
 
 def run():

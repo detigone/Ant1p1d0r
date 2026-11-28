@@ -50,6 +50,8 @@ class CaseStore:
                     reason TEXT NOT NULL, metadata_json TEXT NOT NULL DEFAULT '{}',
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
+                CREATE INDEX IF NOT EXISTS idx_action_log_guild_created
+                    ON action_log(guild_id, created_at DESC);
             """)
 
     def save(self, result: ModerationResult) -> None:
@@ -141,6 +143,20 @@ class CaseStore:
                 (guild_id, user_id, max(1, min(limit, 50))),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def list_actions(self, guild_id: int, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT id,actor_id,target_id,action,reason,metadata_json,created_at
+                FROM action_log WHERE guild_id=? ORDER BY id DESC LIMIT ?""",
+                (guild_id, max(1, min(limit, 200))),
+            ).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            item["metadata"] = json.loads(item.pop("metadata_json"))
+            items.append(item)
+        return items
 
     def log_action(self, guild_id: int, actor_id: int | None, target_id: int | None,
                    action: str, reason: str, metadata: dict[str, Any] | None = None) -> None:
