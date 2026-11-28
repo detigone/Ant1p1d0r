@@ -74,17 +74,33 @@ class CaseStore:
             )
 
     def list_cases(self, guild_id: int | None = None, limit: int = 50) -> list[dict[str, Any]]:
-        query, params = "SELECT payload FROM moderation_cases", []
+        query = """
+            SELECT c.payload, r.reviewer_id, r.decision, r.note, r.created_at AS reviewed_at
+            FROM moderation_cases AS c
+            LEFT JOIN case_reviews AS r
+              ON r.guild_id = c.guild_id AND r.message_id = c.message_id
+        """
+        params: list[Any] = []
         if guild_id is not None:
-            query += " WHERE guild_id = ?"
+            query += " WHERE c.guild_id = ?"
             params.append(guild_id)
-        query += " ORDER BY id DESC LIMIT ?"
+        query += " ORDER BY c.id DESC LIMIT ?"
         params.append(max(1, min(limit, 200)))
         with self._connect() as db:
             rows = db.execute(query, params).fetchall()
-        items = [json.loads(row["payload"]) for row in rows]
-        for item in items:
-            item["review"] = self.get_case_review(item["guild_id"], item["message_id"])
+        items = []
+        for row in rows:
+            item = json.loads(row["payload"])
+            item["review"] = (
+                {
+                    "reviewer_id": row["reviewer_id"],
+                    "decision": row["decision"],
+                    "note": row["note"],
+                    "created_at": row["reviewed_at"],
+                }
+                if row["decision"] else None
+            )
+            items.append(item)
         return items
 
     def get_case(self, message_id: int, guild_id: int) -> dict[str, Any] | None:
@@ -195,19 +211,26 @@ class CaseStore:
         return items
 
     def prune_before(self, cutoff_iso: str) -> dict[str, int]:
-        """Delete retained moderation records older than an ISO-8601 cutoff."""
+        """Delete moderation records older than a timezone-aware ISO-8601 cutoff."""
         with self._connect() as db:
             case_reviews = db.execute(
-                "DELETE FROM case_reviews WHERE message_id IN "
-                "(SELECT message_id FROM moderation_cases WHERE created_at < ?)",
+                """DELETE FROM case_reviews WHERE EXISTS (
+                    SELECT 1 FROM moderation_cases AS c
+                    WHERE c.guild_id=case_reviews.guild_id
+                      AND c.message_id=case_reviews.message_id
+                      AND datetime(c.created_at) < datetime(?)
+                )""", (cutoff_iso,)
+            ).rowcount
+            cases = db.execute(
+                "DELETE FROM moderation_cases WHERE datetime(created_at) < datetime(?)",
                 (cutoff_iso,),
             ).rowcount
-            cases = db.execute("DELETE FROM moderation_cases WHERE created_at < ?",
-                               (cutoff_iso,)).rowcount
-            warnings = db.execute("DELETE FROM warnings WHERE created_at < ?",
-                                  (cutoff_iso,)).rowcount
-            actions = db.execute("DELETE FROM action_log WHERE created_at < ?",
-                                 (cutoff_iso,)).rowcount
+            warnings = db.execute(
+                "DELETE FROM warnings WHERE datetime(created_at) < datetime(?)", (cutoff_iso,)
+            ).rowcount
+            actions = db.execute(
+                "DELETE FROM action_log WHERE datetime(created_at) < datetime(?)", (cutoff_iso,)
+            ).rowcount
         return {"cases": cases, "reviews": case_reviews, "warnings": warnings, "actions": actions}
 
     def log_action(self, guild_id: int, actor_id: int | None, target_id: int | None,
