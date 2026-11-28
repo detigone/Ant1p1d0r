@@ -1,0 +1,28 @@
+services:
+  bot:
+    build: .
+    command: ["ant1p1d0r-bot"]
+    env_file: .env
+    restart: unless-stopped
+    volumes:
+      - ant1p1d0r-data:/app/data
+    depends_on:
+      - api
+    environment:
+      DATABASE_PATH: /app/data/ant1p1d0r.sqlite3
+
+  api:
+    build: .
+    command: ["ant1p1d0r-api"]
+    env_file: .env
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ant1p1d0r-data:/app/data
+    environment:
+      DATABASE_PATH: /app/data/ant1p1d0r.sqlite3
+      API_HOST: 0.0.0.0
+
+volumes:
+  ant1p1d0r-data:
