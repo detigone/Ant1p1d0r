@@ -1,5 +1,6 @@
 from .classifier import LocalClassifier
 from .context import ContextAnalyzer
+from .links import LinkAnalyzer
 from .policy import ModerationPolicy
 from .rules import RulesEngine
 from .schemas import Action, ModerationResult
@@ -11,11 +12,10 @@ class ModerationEngine:
         self.rules = RulesEngine()
         self.classifier = classifier or LocalClassifier()
         self.context = context or ContextAnalyzer()
+        self.links = LinkAnalyzer()
 
     @staticmethod
     def _combine(signals):
-        # Independent detectors should not be naively summed: correlated signals
-        # otherwise push ordinary messages to extreme scores.
         if not signals:
             return 0.0
         strongest = max(signal.score for signal in signals)
@@ -30,9 +30,11 @@ class ModerationEngine:
             *self.rules.inspect(content, policy),
             *self.classifier.classify(content),
             *self.context.inspect(guild_id, user_id, content),
+            *self.links.inspect(content),
         ]
         score = round(self._combine(signals), 3)
-        hard_rule = any(signal.source == "rules" and signal.score >= 0.80 for signal in signals)
+        hard_rule = any(signal.source in {"rules", "link_rules"} and signal.score >= 0.85
+                        for signal in signals)
         action = policy.action_for(score, hard_rule=hard_rule)
         return ModerationResult(
             guild_id=guild_id, channel_id=channel_id, message_id=message_id,

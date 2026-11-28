@@ -2,25 +2,26 @@
 
 **Hybrid Discord moderation system** combining deterministic rules, an optional offline ONNX text classifier, short-window context analysis, persistent moderation cases, and a private REST API.
 
-The first release is intentionally review-first: it detects and records signals but does not automatically punish members. This lets the server tune thresholds against real traffic before enabling enforcement.
+## Current capabilities
 
-## Features
-
-- Rule-based detection for URL floods, mention floods, oversized messages, and invite links.
-- Optional local ONNX classifier; model inference runs on the bot host and makes no external API calls.
-- Deterministic lexical fallback when no model is configured or model inference fails.
-- Context analysis for repeated messages and high message rate.
-- Weighted risk score and explainable detection signals.
-- SQLite case storage with no external database service required for development.
-- FastAPI endpoints for cases and aggregate statistics.
-- No paid AI API and no required cloud inference.
+- Rule-based detection: invite links, URL floods, mention floods, oversized messages, repeated characters.
+- Optional local ONNX text classifier with deterministic lexical fallback.
+- Context analysis for repeated messages and burst activity.
+- Domain blocklist analyzer with proper hostname boundary matching.
+- Explainable signals and calibrated risk aggregation (strongest signal plus bounded corroboration).
+- Per-guild policy persistence in SQLite.
+- Warnings and action audit storage.
+- Authenticated FastAPI endpoints for cases, statistics, policy and warning counts.
+- Discord slash commands for status and review-threshold configuration.
+- GitHub Actions CI for lint and tests.
 
 ## Requirements
 
 - Python 3.11+
-- A Discord bot application with the **Message Content Intent** enabled.
+- Discord application with Message Content Intent enabled.
+- Bot permissions: View Channels, Read Message History; Manage Messages only if controlled auto-delete is explicitly enabled.
 
-## Setup
+## Windows setup
 
 ```powershell
 py -3.11 -m venv .venv
@@ -29,58 +30,50 @@ python -m pip install -e ".[dev]"
 Copy-Item .env.example .env
 ```
 
-Set `DISCORD_TOKEN` and a long random `API_TOKEN` in `.env`. Keep `.env` out of Git.
+Set `DISCORD_TOKEN` and a long random `API_TOKEN` in `.env`. Never commit `.env`.
 
-To enable local neural classification, install the optional runtime:
+Optional ONNX runtime:
 
 ```powershell
 python -m pip install -e ".[local-model]"
 ```
 
-Then set `LOCAL_MODEL_PATH` and `LOCAL_TOKENIZER_PATH` to a compatible ONNX model and its Hugging Face Tokenizers `tokenizer.json`. Set `MODEL_LABELS` in the same order as the model output labels (supported labels: `spam`, `toxicity`, `toxic`, `insult`, `advertisement`, `ad`). Model files are not committed to this public repository.
+Set `LOCAL_MODEL_PATH` and `LOCAL_TOKENIZER_PATH` to a compatible model and its tokenizer JSON. Model files stay on the host. Supported labels include `spam`, `toxicity`, `toxic`, `insult`, and `advertisement`.
 
 ## Run
 
-Start the Discord bot:
-
 ```powershell
 ant1p1d0r-bot
-```
-
-Start the API in a second terminal:
-
-```powershell
 ant1p1d0r-api
 ```
 
-Health check: `GET /health`
+The bot and API are separate processes sharing the same SQLite database. Health endpoint: `GET /health`.
 
-Authenticated endpoints (header `Authorization: Bearer <API_TOKEN>`):
+## API
+
+All endpoints except `/health` require `Authorization: Bearer <API_TOKEN>`.
 
 - `GET /api/v1/cases?guild_id=<id>&limit=50`
 - `GET /api/v1/statistics?guild_id=<id>`
+- `GET /api/v1/guilds/{guild_id}/policy`
+- `PATCH /api/v1/guilds/{guild_id}/policy`
+- `GET /api/v1/guilds/{guild_id}/members/{user_id}/warnings`
 
-## Moderation pipeline
+Policy updates are validated; threshold order must remain log ≤ review ≤ delete.
 
-`message → rules → local ONNX/lexical classifier → context → risk score → case store`
+## Operating model
 
-Every signal includes a category, score, reason, and source. The ONNX adapter expects a text-classification model with `input_ids`, `attention_mask`, and optionally `token_type_ids` inputs. Validate the selected model's label order and output format before deployment.
+`Discord event → normalization → rules + local classifier + context + link analysis → risk score → review/log/action policy → case store`
 
-## Safety and operating mode
-
-- Default mode is `review`.
-- No message deletion, timeout, ban, or kick is performed in this bootstrap.
-- Signals are evidence for moderator review, not proof of intent.
-- Do not classify people based on protected traits or group membership.
-- Configure server-specific rules only after reviewing false positives.
+Default mode is `review`. Automated deletion is opt-in and requires a high-confidence hard rule. The model is advisory; it is not allowed to infer violations from identity or protected characteristics. Signals should be calibrated on representative server traffic before enabling enforcement.
 
 ## Development
 
 ```powershell
-pytest
+pytest -q
 ruff check .
 ```
 
-## Project status
+## Limitations
 
-Early MVP bootstrap. Production deployment, per-guild configuration, model validation against the chosen weights, richer multilingual classification, migrations, and dashboard are not implemented yet.
+This is an actively developed MVP, not yet a production-ready hosted service. Remaining work includes richer multilingual model evaluation, per-guild allowlists and blocked-domain management UI, moderation queue actions, rate-limit hardening, database migrations, and deployment documentation.
