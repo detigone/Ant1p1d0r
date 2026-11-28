@@ -2,7 +2,7 @@
 
 Base URL defaults to `http://127.0.0.1:8080`.
 
-All routes except `GET /health` require:
+All routes except `GET /health` and `GET /ready` require:
 
 ```http
 Authorization: Bearer YOUR_API_TOKEN
@@ -10,13 +10,14 @@ Authorization: Bearer YOUR_API_TOKEN
 
 The API token is configured through `API_TOKEN`. The server refuses protected requests while the placeholder value `change-me` is active.
 
-## Health
+## Health and readiness
 
 ```http
 GET /health
+GET /ready
 ```
 
-No authentication. Returns service liveness only; it does not prove that Discord Gateway is connected.
+Both are unauthenticated. `/health` reports API process liveness. `/ready` also verifies the SQLite connection. Neither endpoint proves that the Discord Gateway is connected.
 
 ## Cases
 
@@ -25,7 +26,7 @@ GET /api/v1/cases?guild_id=123&limit=50
 GET /api/v1/cases/{guild_id}/{message_id}
 ```
 
-The list endpoint returns the newest cases first. `limit` is restricted to 1–200. Case details include the latest moderator review, if one exists.
+The list endpoint returns the newest cases first and includes review state. `limit` is restricted to 1–200.
 
 ## Review a case
 
@@ -71,13 +72,7 @@ Example patch:
 }
 ```
 
-Only supplied fields are changed. Unknown fields are rejected. Thresholds must satisfy:
-
-```text
-log_threshold <= review_threshold <= delete_threshold
-```
-
-Limits: at most 100 blocked domains, ignored channels, or trusted roles per patch. The bot reads the current policy when each message arrives.
+Only supplied fields are changed. Unknown fields are rejected. Thresholds must satisfy `log_threshold <= review_threshold <= delete_threshold`. At most 100 blocked domains, ignored channels, or trusted roles can be supplied in one patch.
 
 ## Warnings
 

@@ -13,6 +13,21 @@ def test_api_rejects_missing_token():
     assert client.get("/api/v1/statistics").status_code == 503
 
 
+def test_readiness_checks_database(monkeypatch, tmp_path):
+    from ant1p1d0r import api
+    from ant1p1d0r.settings import Settings
+
+    api.get_store.cache_clear()
+    monkeypatch.setattr(api, "get_settings", lambda: Settings(
+        database_path=tmp_path / "ready.sqlite3"
+    ))
+    api.get_store.cache_clear()
+    assert TestClient(app).get("/ready").json() == {
+        "status": "ready", "database": "ok"
+    }
+    api.get_store.cache_clear()
+
+
 def test_policy_validation_auth_and_case_review(monkeypatch, tmp_path):
     from ant1p1d0r import api
     from ant1p1d0r.moderation.schemas import Action, ModerationResult
