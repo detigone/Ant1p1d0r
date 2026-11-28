@@ -1,6 +1,10 @@
+import runpy
 import sqlite3
+from pathlib import Path
 
-from scripts.backup_db import main
+main = runpy.run_path(
+    str(Path(__file__).resolve().parents[1] / "scripts" / "backup_db.py")
+)["main"]
 
 
 def test_backup_script_creates_valid_snapshot(tmp_path, monkeypatch):
