@@ -9,6 +9,7 @@ The project is in active MVP development. It is not yet a production-certified m
 - Rule engine for invite links, URL floods, mention floods, oversized messages, repeated-character spam, and high-confidence flood escalation.
 - Local lexical classification for Russian and English insult, threat, scam, advertisement, and excessive-uppercase signals.
 - Optional offline ONNX classifier, with a downloadable MIT-licensed Russian RuBERT-tiny model.
+- Evaluation utility reporting precision, recall and F1 per model label against a local JSONL dataset.
 - Context analysis for repeated messages and burst activity, with bounded in-memory state.
 - Per-guild blocked domains, ignored channels, trusted roles, thresholds, and message limits.
 - Explainable signals, bounded risk aggregation, moderation cases, case review, warnings, and action audit log.
@@ -16,7 +17,7 @@ The project is in active MVP development. It is not yet a production-certified m
 - Private FastAPI endpoints for cases, statistics, policy, reviews, warnings, and audit history.
 - Discord slash commands for status, policy threshold, warnings, timeouts, case review, domain rules, channel exclusions, role exclusions, and auto-delete opt-in.
 - Docker Compose deployment for the bot and API.
-- GitHub Actions CI for lint and tests.
+- GitHub Actions CI on Linux and Windows with Python 3.11 and 3.12.
 
 ## Requirements
 
@@ -31,16 +32,18 @@ py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
 Copy-Item .env.example .env
+python scripts/check_config.py
 ```
 
 Set `DISCORD_TOKEN` and replace `API_TOKEN` with a long random secret in `.env`. Never commit `.env`.
 
-## Download the local model
+## Download and evaluate the local model
 
 ```powershell
 python -m pip install -e ".[local-model]"
 python scripts/download_model.py
 python scripts/inspect_model.py --model models/rubert-tiny-toxicity-int8.onnx --tokenizer models/tokenizer.json
+python scripts/evaluate_model.py --model models/rubert-tiny-toxicity-int8.onnx --tokenizer models/tokenizer.json --dataset data/evaluation.jsonl
 ```
 
 The model runs on CPU and does not call an inference API. Model files are excluded from Git. Read [the model guide](docs/LOCAL_MODEL.md) and evaluate false positives on server traffic before enabling enforcement.
@@ -78,7 +81,7 @@ All endpoints except `GET /health` and `GET /ready` require `Authorization: Bear
 | GET | `/api/v1/cases` | List cases with review state |
 | GET | `/api/v1/cases/{guild_id}/{message_id}` | Case detail |
 | POST | `/api/v1/cases/{guild_id}/{message_id}/review` | Record moderator decision |
-| GET | `/api/v1/statistics` | Detection totals |
+| GET | `/api/v1/statistics` | Detection and review metrics |
 | GET | `/api/v1/guilds/{guild_id}/policy` | Read server policy |
 | PATCH | `/api/v1/guilds/{guild_id}/policy` | Update server policy |
 | GET | `/api/v1/guilds/{guild_id}/members/{user_id}/warnings` | Warning history |
