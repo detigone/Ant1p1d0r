@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+
 from .schemas import Action
 
 
@@ -13,7 +14,7 @@ class ModerationPolicy:
     max_urls: int = 3
     max_mentions: int = 8
     duplicate_window_seconds: float = 12.0
-    duplicate_limit: int = 2
+    duplicate_limit: int = 1
     burst_window_seconds: float = 8.0
     burst_limit: int = 7
     auto_delete: bool = False

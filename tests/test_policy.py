@@ -1,7 +1,5 @@
 from dataclasses import replace
 
-import pytest
-
 from ant1p1d0r.moderation.policy import ModerationPolicy
 from ant1p1d0r.moderation.schemas import Action
 from ant1p1d0r.storage import CaseStore
@@ -27,7 +25,8 @@ def test_delete_requires_hard_rule_and_opt_in():
 
 def test_guild_policy_roundtrip(tmp_path):
     store = CaseStore(tmp_path / "test.sqlite3")
-    policy = replace(ModerationPolicy(), max_urls=5, auto_delete=True)
+    policy = replace(ModerationPolicy(), max_urls=5, auto_delete=True,
+                     blocked_domains=("example.com",), ignored_channels=(44,))
     store.set_policy(123, policy)
     assert store.get_policy(123) == policy
 

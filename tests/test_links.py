@@ -8,6 +8,6 @@ def test_extract_domains_normalizes_hosts():
 
 
 def test_blocklist_matches_subdomains_not_suffix_spoofs():
-    analyzer = LinkAnalyzer({"example.com"})
-    assert analyzer.inspect("https://sub.example.com") 
-    assert not analyzer.inspect("https://notexample.com")
+    analyzer = LinkAnalyzer()
+    assert analyzer.inspect("https://sub.example.com", ("example.com",))
+    assert not analyzer.inspect("https://notexample.com", ("example.com",))
