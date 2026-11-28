@@ -18,17 +18,26 @@ def test_mention_flood_detection():
     assert any(signal.category is Category.MENTION_FLOOD for signal in signals)
 
 
-def test_severe_mention_flood_can_be_auto_deleted_only_after_opt_in():
+def test_mass_mentions_are_detected_separately():
+    signals = RulesEngine().inspect("@everyone please read the update")
+    assert any(
+        signal.category is Category.MENTION_FLOOD and "Mass mention" in signal.reason
+        for signal in signals
+    )
+
+
+def test_severe_mention_flood_never_auto_deletes_under_client_profile():
     content = " ".join(f"<@{number}>" for number in range(30))
     policy = ModerationPolicy(auto_delete=True)
     signals = RulesEngine().inspect(content, policy)
+    score = max(signal.score for signal in signals)
     hard_rule = any(signal.score >= 0.85 for signal in signals)
-    assert policy.action_for(max(signal.score for signal in signals), hard_rule=hard_rule) is Action.DELETE
+    assert policy.action_for_signals(signals, score, hard_rule=hard_rule) is Action.REVIEW
 
 
-def test_repeated_char_detection():
-    signals = RulesEngine().inspect("a" * 20)
-    assert any(signal.category is Category.FLOOD for signal in signals)
+def test_repeated_char_detection_uses_high_bar():
+    assert RulesEngine().inspect("a" * 15) == []
+    assert any(signal.category is Category.FLOOD for signal in RulesEngine().inspect("a" * 25))
 
 
 def test_normal_text_does_not_trigger_rules():

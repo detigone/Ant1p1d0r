@@ -35,7 +35,7 @@ class ModerationEngine:
         score = round(self._combine(signals), 3)
         hard_rule = any(signal.source in {"rules", "link_rules"} and signal.score >= 0.85
                         for signal in signals)
-        action = policy.action_for(score, hard_rule=hard_rule)
+        action = policy.action_for_signals(signals, score, hard_rule=hard_rule)
         return ModerationResult(
             guild_id=guild_id, channel_id=channel_id, message_id=message_id,
             user_id=user_id, content_excerpt=content[:500], score=score,

@@ -7,8 +7,8 @@ from .schemas import Category, Signal
 
 URL_RE = re.compile(r"(?:https?://|www\.)", re.IGNORECASE)
 INVITE_RE = re.compile(r"(?:discord\.gg/|discord(?:app)?\.com/invite/)", re.IGNORECASE)
-REPEATED_CHAR_RE = re.compile(r"(.)\1{11,}", re.IGNORECASE)
-MENTION_RE = re.compile(r"<@!?\d+>|<@&\d+>")
+REPEATED_CHAR_RE = re.compile(r"(.)\1{19,}", re.IGNORECASE)
+MENTION_RE = re.compile(r"<@!?(\d+)>|<@&(\d+)>|@(everyone|here)\b", re.IGNORECASE)
 
 
 class RulesEngine:
@@ -18,18 +18,33 @@ class RulesEngine:
         signals: list[Signal] = []
         url_count = len(URL_RE.findall(normalized))
         mention_count = len(MENTION_RE.findall(content))
+        has_mass_mention = bool(re.search(r"@(everyone|here)\b", content, re.IGNORECASE))
 
         if url_count > policy.max_urls:
-            severity = 0.94 if url_count > max(1, policy.max_urls * 2) else 0.76
+            severity = 0.82 if url_count > policy.max_urls * 2 else 0.66
             signals.append(Signal(Category.SPAM, severity, "URL count exceeds server limit", "rules"))
         if mention_count > policy.max_mentions:
-            severity = 0.96 if mention_count > max(1, policy.max_mentions * 2) else 0.86
+            severity = 0.90 if mention_count > policy.max_mentions * 2 else 0.68
             signals.append(Signal(Category.MENTION_FLOOD, severity,
                                   "Mention count exceeds server limit", "rules"))
+        if has_mass_mention:
+            signals.append(Signal(
+                Category.MENTION_FLOOD, 0.88,
+                "Mass mention (@everyone/@here) requires moderator review", "rules",
+            ))
         if len(content) > policy.max_message_length:
-            signals.append(Signal(Category.SPAM, 0.42, "Message exceeds configured length", "rules"))
+            signals.append(Signal(
+                Category.SPAM, 0.30,
+                "Unusually long message; length alone is not an enforcement reason", "rules",
+            ))
         if INVITE_RE.search(normalized):
-            signals.append(Signal(Category.ADVERTISEMENT, 0.58, "Discord invite detected", "rules"))
+            signals.append(Signal(
+                Category.ADVERTISEMENT, 0.62,
+                "Discord invite detected; verify whether the channel permits promotion", "rules",
+            ))
         if REPEATED_CHAR_RE.search(content):
-            signals.append(Signal(Category.FLOOD, 0.50, "Excessive repeated characters", "rules"))
+            signals.append(Signal(
+                Category.FLOOD, 0.52,
+                "Excessive repeated characters; inspect message context", "rules",
+            ))
         return signals

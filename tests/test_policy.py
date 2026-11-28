@@ -1,7 +1,7 @@
 from dataclasses import replace
 
 from ant1p1d0r.moderation.policy import ModerationPolicy
-from ant1p1d0r.moderation.schemas import Action
+from ant1p1d0r.moderation.schemas import Action, Category, Signal
 from ant1p1d0r.storage import CaseStore
 
 
@@ -21,6 +21,20 @@ def test_delete_requires_hard_rule_and_opt_in():
     policy = replace(ModerationPolicy(), auto_delete=True)
     assert policy.action_for(0.99) is Action.REVIEW
     assert policy.action_for(0.99, hard_rule=True) is Action.DELETE
+
+
+def test_category_thresholds_prioritize_threats_without_lowering_spam_threshold():
+    policy = ModerationPolicy()
+    threat = Signal(Category.THREAT, 0.48, "threat", "test")
+    spam = Signal(Category.SPAM, 0.68, "spam", "test")
+    assert policy.action_for_signals([threat], 0.48) is Action.REVIEW
+    assert policy.action_for_signals([spam], 0.68) is Action.LOG
+
+
+def test_mass_mention_threshold_is_review_only():
+    policy = ModerationPolicy(auto_delete=True)
+    mass_mention = Signal(Category.MENTION_FLOOD, 0.88, "mass mention", "rules")
+    assert policy.action_for_signals([mass_mention], 0.88, hard_rule=True) is Action.REVIEW
 
 
 def test_guild_policy_roundtrip(tmp_path):
