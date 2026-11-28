@@ -3,15 +3,28 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from .moderation.policy import ModerationPolicy
 from .moderation.schemas import ModerationResult
 
 
 class CaseStore:
+    """SQLite persistence. Connections are short-lived and safe across bot/API threads."""
+
     def __init__(self, path: Path):
         self.path = path
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as connection:
-            connection.execute("""
+        self._initialize()
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(self.path, timeout=15)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA foreign_keys=ON")
+        return connection
+
+    def _initialize(self) -> None:
+        with self._connect() as db:
+            db.executescript("""
                 CREATE TABLE IF NOT EXISTS moderation_cases (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     guild_id INTEGER NOT NULL,
@@ -22,19 +35,40 @@ class CaseStore:
                     action TEXT NOT NULL,
                     payload TEXT NOT NULL,
                     created_at TEXT NOT NULL
-                )
+                );
+                CREATE INDEX IF NOT EXISTS idx_cases_guild_created
+                    ON moderation_cases(guild_id, created_at DESC);
+                CREATE TABLE IF NOT EXISTS guild_settings (
+                    guild_id INTEGER PRIMARY KEY,
+                    settings_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE TABLE IF NOT EXISTS warnings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    guild_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    moderator_id INTEGER NOT NULL,
+                    reason TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_warnings_member
+                    ON warnings(guild_id, user_id, created_at DESC);
+                CREATE TABLE IF NOT EXISTS action_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    guild_id INTEGER NOT NULL,
+                    actor_id INTEGER,
+                    target_id INTEGER,
+                    action TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
             """)
-            connection.execute("CREATE INDEX IF NOT EXISTS idx_cases_guild_created ON moderation_cases(guild_id, created_at)")
-
-    def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.path)
-        connection.row_factory = sqlite3.Row
-        return connection
 
     def save(self, result: ModerationResult) -> None:
         payload = result.to_dict()
-        with self._connect() as connection:
-            connection.execute(
+        with self._connect() as db:
+            db.execute(
                 """INSERT OR IGNORE INTO moderation_cases
                 (guild_id, channel_id, message_id, user_id, score, action, payload, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
@@ -44,24 +78,69 @@ class CaseStore:
             )
 
     def list_cases(self, guild_id: int | None = None, limit: int = 50) -> list[dict[str, Any]]:
-        query = "SELECT payload FROM moderation_cases"
-        params: list[Any] = []
+        query, params = "SELECT payload FROM moderation_cases", []
         if guild_id is not None:
             query += " WHERE guild_id = ?"
             params.append(guild_id)
         query += " ORDER BY id DESC LIMIT ?"
         params.append(max(1, min(limit, 200)))
-        with self._connect() as connection:
-            rows = connection.execute(query, params).fetchall()
+        with self._connect() as db:
+            rows = db.execute(query, params).fetchall()
         return [json.loads(row["payload"]) for row in rows]
 
     def stats(self, guild_id: int | None = None) -> dict[str, int]:
-        query = "SELECT action, COUNT(*) AS count FROM moderation_cases"
-        params: list[Any] = []
+        query, params = "SELECT action, COUNT(*) AS count FROM moderation_cases", []
         if guild_id is not None:
             query += " WHERE guild_id = ?"
             params.append(guild_id)
         query += " GROUP BY action"
-        with self._connect() as connection:
-            rows = connection.execute(query, params).fetchall()
+        with self._connect() as db:
+            rows = db.execute(query, params).fetchall()
         return {row["action"]: row["count"] for row in rows}
+
+    def get_policy(self, guild_id: int) -> ModerationPolicy:
+        with self._connect() as db:
+            row = db.execute("SELECT settings_json FROM guild_settings WHERE guild_id = ?",
+                             (guild_id,)).fetchone()
+        if not row:
+            return ModerationPolicy()
+        raw = json.loads(row["settings_json"])
+        allowed = ModerationPolicy.__dataclass_fields__
+        return ModerationPolicy(**{key: value for key, value in raw.items() if key in allowed})
+
+    def set_policy(self, guild_id: int, policy: ModerationPolicy) -> None:
+        from dataclasses import asdict
+        with self._connect() as db:
+            db.execute(
+                """INSERT INTO guild_settings(guild_id, settings_json, updated_at)
+                VALUES (?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(guild_id) DO UPDATE SET
+                    settings_json=excluded.settings_json, updated_at=CURRENT_TIMESTAMP""",
+                (guild_id, json.dumps(asdict(policy))),
+            )
+
+    def add_warning(self, guild_id: int, user_id: int, moderator_id: int, reason: str) -> int:
+        with self._connect() as db:
+            cursor = db.execute(
+                "INSERT INTO warnings(guild_id,user_id,moderator_id,reason) VALUES(?,?,?,?)",
+                (guild_id, user_id, moderator_id, reason[:500]),
+            )
+            return int(cursor.lastrowid)
+
+    def warning_count(self, guild_id: int, user_id: int) -> int:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT COUNT(*) AS total FROM warnings WHERE guild_id=? AND user_id=?",
+                (guild_id, user_id),
+            ).fetchone()
+        return int(row["total"])
+
+    def log_action(self, guild_id: int, actor_id: int | None, target_id: int | None,
+                   action: str, reason: str, metadata: dict[str, Any] | None = None) -> None:
+        with self._connect() as db:
+            db.execute(
+                """INSERT INTO action_log(guild_id,actor_id,target_id,action,reason,metadata_json)
+                VALUES(?,?,?,?,?,?)""",
+                (guild_id, actor_id, target_id, action, reason[:500],
+                 json.dumps(metadata or {}, ensure_ascii=False)),
+            )

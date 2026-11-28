@@ -1,41 +1,41 @@
 from .classifier import LocalClassifier
 from .context import ContextAnalyzer
+from .policy import ModerationPolicy
 from .rules import RulesEngine
 from .schemas import Action, ModerationResult
 
 
 class ModerationEngine:
-    def __init__(self):
+    def __init__(self, classifier: LocalClassifier | None = None,
+                 context: ContextAnalyzer | None = None):
         self.rules = RulesEngine()
-        self.classifier = LocalClassifier()
-        self.context = ContextAnalyzer()
+        self.classifier = classifier or LocalClassifier()
+        self.context = context or ContextAnalyzer()
 
-    def analyze(
-        self, *, guild_id: int, channel_id: int, message_id: int, user_id: int, content: str
-    ) -> ModerationResult:
+    @staticmethod
+    def _combine(signals):
+        # Independent detectors should not be naively summed: correlated signals
+        # otherwise push ordinary messages to extreme scores.
+        if not signals:
+            return 0.0
+        strongest = max(signal.score for signal in signals)
+        corroboration = min(0.18, max(0, len(signals) - 1) * 0.06)
+        return min(1.0, strongest + corroboration)
+
+    def analyze(self, *, guild_id: int, channel_id: int, message_id: int,
+                user_id: int, content: str,
+                policy: ModerationPolicy | None = None) -> ModerationResult:
+        policy = policy or ModerationPolicy()
         signals = [
-            *self.rules.inspect(content),
+            *self.rules.inspect(content, policy),
             *self.classifier.classify(content),
             *self.context.inspect(guild_id, user_id, content),
         ]
-        # Combine independent signals with a capped additive score.
-        score = min(1.0, sum(signal.score for signal in signals))
-        if score >= 0.80:
-            action = Action.REVIEW
-        elif score >= 0.55:
-            action = Action.REVIEW
-        elif score >= 0.30:
-            action = Action.LOG
-        else:
-            action = Action.IGNORE
-
+        score = round(self._combine(signals), 3)
+        hard_rule = any(signal.source == "rules" and signal.score >= 0.80 for signal in signals)
+        action = policy.action_for(score, hard_rule=hard_rule)
         return ModerationResult(
-            guild_id=guild_id,
-            channel_id=channel_id,
-            message_id=message_id,
-            user_id=user_id,
-            content_excerpt=content[:500],
-            score=round(score, 3),
-            action=action,
-            signals=signals,
+            guild_id=guild_id, channel_id=channel_id, message_id=message_id,
+            user_id=user_id, content_excerpt=content[:500], score=score,
+            action=action, signals=signals,
         )

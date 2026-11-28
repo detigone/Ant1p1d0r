@@ -1,31 +1,31 @@
 import re
+
 from .normalize import normalize_text
+from .policy import ModerationPolicy
 from .schemas import Category, Signal
 
 
-URL_RE = re.compile(r"https?://|www\.", re.IGNORECASE)
-INVITE_RE = re.compile(r"(?:discord\.gg/|discord(?:app)?\.com/invite/)", re.IGNORECASE)
+URL_RE = re.compile(r"(?:https?://|www\\.)", re.IGNORECASE)
+INVITE_RE = re.compile(r"(?:discord\\.gg/|discord(?:app)?\\.com/invite/)", re.IGNORECASE)
+REPEATED_CHAR_RE = re.compile(r"(.)\\1{11,}", re.IGNORECASE)
 
 
 class RulesEngine:
-    def __init__(self, *, max_urls: int = 3, max_mentions: int = 8, max_chars: int = 1800):
-        self.max_urls = max_urls
-        self.max_mentions = max_mentions
-        self.max_chars = max_chars
-
-    def inspect(self, content: str) -> list[Signal]:
-        text = normalize_text(content)
+    def inspect(self, content: str, policy: ModerationPolicy | None = None) -> list[Signal]:
+        policy = policy or ModerationPolicy()
+        normalized = normalize_text(content)
         signals: list[Signal] = []
-        urls = URL_RE.findall(text)
-        mentions = re.findall(r"<@!?\d+>|<@&\d+>", content)
+        url_count = len(URL_RE.findall(normalized))
+        mention_count = len(re.findall(r"<@!?\\d+>|<@&\\d+>", content))
 
-        if len(urls) > self.max_urls:
-            signals.append(Signal(Category.SPAM, 0.62, "Unusually many URLs in one message", "rules"))
-        if len(mentions) > self.max_mentions:
-            signals.append(Signal(Category.MENTION_FLOOD, 0.82, "Mention count exceeds configured limit", "rules"))
-        if len(content) > self.max_chars:
-            signals.append(Signal(Category.SPAM, 0.35, "Message exceeds configured length", "rules"))
-        if INVITE_RE.search(text):
-            signals.append(Signal(Category.ADVERTISEMENT, 0.52, "Discord invite link detected", "rules"))
-
+        if url_count > policy.max_urls:
+            signals.append(Signal(Category.SPAM, 0.76, "URL count exceeds server limit", "rules"))
+        if mention_count > policy.max_mentions:
+            signals.append(Signal(Category.MENTION_FLOOD, 0.86, "Mention count exceeds server limit", "rules"))
+        if len(content) > policy.max_message_length:
+            signals.append(Signal(Category.SPAM, 0.42, "Message exceeds configured length", "rules"))
+        if INVITE_RE.search(normalized):
+            signals.append(Signal(Category.ADVERTISEMENT, 0.58, "Discord invite detected", "rules"))
+        if REPEATED_CHAR_RE.search(normalized):
+            signals.append(Signal(Category.FLOOD, 0.50, "Excessive repeated characters", "rules"))
         return signals
