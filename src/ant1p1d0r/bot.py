@@ -1,11 +1,11 @@
 import asyncio
 import logging
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import discord
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
 
 from .moderation.engine import ModerationEngine
 from .moderation.schemas import Action
@@ -24,12 +24,25 @@ class Ant1p1d0rBot(commands.Bot):
         self.store = CaseStore(settings.database_path)
         self.engine = ModerationEngine()
         self.mode = settings.moderation_mode
+        self.case_retention_days = settings.case_retention_days
 
     async def setup_hook(self):
         await self.tree.sync()
 
     async def on_ready(self):
         log.info("Connected as %s (%s)", self.user, self.user.id if self.user else "?")
+        if not self.retention_loop.is_running():
+            self.retention_loop.start()
+
+    @tasks.loop(hours=24)
+    async def retention_loop(self):
+        cutoff = (datetime.now(UTC) - timedelta(days=self.case_retention_days)).isoformat()
+        counts = await asyncio.to_thread(self.store.prune_before, cutoff)
+        log.info("Retention cleanup completed: %s", counts)
+
+    @retention_loop.before_loop
+    async def before_retention_loop(self):
+        await self.wait_until_ready()
 
     async def on_message(self, message: discord.Message):
         if message.author.bot or message.guild is None:
@@ -88,6 +101,7 @@ async def status(interaction: discord.Interaction):
     embed.add_field(name="Blocked domains", value=str(len(policy.blocked_domains)), inline=True)
     embed.add_field(name="Ignored channels", value=str(len(policy.ignored_channels)), inline=True)
     embed.add_field(name="Trusted roles", value=str(len(policy.trusted_roles)), inline=True)
+    embed.add_field(name="Case retention", value=f"{bot.case_retention_days} days", inline=True)
     embed.set_footer(text="Hybrid moderation • local-first")
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
@@ -173,9 +187,7 @@ async def cases(interaction: discord.Interaction):
         return
     lines = []
     for item in items:
-        review = await asyncio.to_thread(
-            bot.store.get_case_review, interaction.guild_id, item["message_id"]
-        )
+        review = item.get("review")
         status_text = f" • {review['decision']}" if review else " • pending"
         reasons = ", ".join(signal["reason"] for signal in item["signals"][:2]) or "No details"
         lines.append(

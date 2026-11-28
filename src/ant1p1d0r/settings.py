@@ -2,6 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,11 +18,12 @@ class Settings(BaseSettings):
     api_port: int = 8080
     log_level: str = "INFO"
     moderation_mode: Literal["review", "enforce"] = "review"
+    case_retention_days: int = Field(default=180, ge=1, le=3650)
     local_model_path: Path | None = None
     local_tokenizer_path: Path | None = None
     model_labels: str = "spam,toxicity,advertisement"
-    model_threshold: float = 0.72
-    model_max_length: int = 256
+    model_threshold: float = Field(default=0.72, ge=0.01, le=0.99)
+    model_max_length: int = Field(default=256, ge=16, le=2048)
     model_output_mode: Literal["auto", "probabilities", "multiclass", "multilabel"] = "auto"
 
 
