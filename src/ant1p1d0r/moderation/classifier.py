@@ -1,25 +1,112 @@
+import logging
+from pathlib import Path
+
 from .normalize import normalize_text
 from .schemas import Category, Signal
 
+log = logging.getLogger(__name__)
 
 # Conservative lexical signals. These are indicators for review, not standalone proof.
 TOXIC_TERMS = {
     "idiot", "moron", "шлюха", "дебил", "идиот", "тупой", "заткнись",
 }
 AD_TERMS = {"купить подписчиков", "заходи на мой сервер", "promo code", "реферальная ссылка"}
+LABEL_CATEGORIES = {
+    "spam": Category.SPAM,
+    "toxic": Category.TOXICITY,
+    "toxicity": Category.TOXICITY,
+    "insult": Category.TOXICITY,
+    "advertisement": Category.ADVERTISEMENT,
+    "ad": Category.ADVERTISEMENT,
+}
+
+
+class OnnxTextClassifier:
+    """Optional offline ONNX text classifier; model and tokenizer files stay on the host."""
+
+    def __init__(self, model_path: Path, tokenizer_path: Path, labels: list[str],
+                 threshold: float = 0.72, max_length: int = 256):
+        import numpy as np
+        import onnxruntime as ort
+        from tokenizers import Tokenizer
+
+        self.np = np
+        self.tokenizer = Tokenizer.from_file(str(tokenizer_path))
+        self.session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+        self.labels = labels
+        self.threshold = threshold
+        self.max_length = max_length
+        self.input_names = {item.name for item in self.session.get_inputs()}
+        self.pad_id = self.tokenizer.token_to_id("[PAD]") or 0
+
+    def classify(self, content: str) -> list[Signal]:
+        encoded = self.tokenizer.encode(content)
+        ids = encoded.ids[:self.max_length]
+        mask = [1] * len(ids)
+        padding = self.max_length - len(ids)
+        ids += [self.pad_id] * padding
+        mask += [0] * padding
+        inputs = {
+            "input_ids": self.np.asarray([ids], dtype=self.np.int64),
+            "attention_mask": self.np.asarray([mask], dtype=self.np.int64),
+        }
+        if "token_type_ids" in self.input_names:
+            inputs["token_type_ids"] = self.np.zeros((1, self.max_length), dtype=self.np.int64)
+
+        logits = self.session.run(None, {key: value for key, value in inputs.items()
+                                         if key in self.input_names})[0]
+        scores = self.np.asarray(logits).reshape(-1).astype(float)
+        # Handle logits as well as already-normalized probabilities.
+        if scores.size and (scores.min() < 0 or scores.max() > 1):
+            scores = self.np.exp(scores - scores.max())
+            scores = scores / scores.sum()
+
+        signals = []
+        for index, score in enumerate(scores[:len(self.labels)]):
+            label = self.labels[index].strip().casefold()
+            category = LABEL_CATEGORIES.get(label)
+            if category is not None and float(score) >= self.threshold:
+                signals.append(Signal(
+                    category, min(0.95, float(score)),
+                    f"Local ONNX classifier predicted {label} ({float(score):.2f})",
+                    "onnx",
+                ))
+        return signals
 
 
 class LocalClassifier:
-    """Small deterministic classifier; no network calls, API key, or external model."""
+    """Offline hybrid classifier: optional ONNX model plus deterministic fallback rules."""
+
+    def __init__(self):
+        self.model = None
+        try:
+            from ..settings import get_settings
+            settings = get_settings()
+            if settings.local_model_path and settings.local_tokenizer_path:
+                self.model = OnnxTextClassifier(
+                    settings.local_model_path,
+                    settings.local_tokenizer_path,
+                    settings.model_labels.split(","),
+                    settings.model_threshold,
+                    settings.model_max_length,
+                )
+                log.info("Loaded local ONNX moderation model")
+        except Exception:
+            log.exception("Could not load local ONNX model; using lexical classifier")
 
     def classify(self, content: str) -> list[Signal]:
-        text = normalize_text(content)
         signals: list[Signal] = []
+        if self.model is not None:
+            try:
+                signals.extend(self.model.classify(content))
+            except Exception:
+                log.exception("Local ONNX inference failed; lexical fallback remains active")
 
+        text = normalize_text(content)
         if any(term in text for term in TOXIC_TERMS):
-            signals.append(Signal(Category.TOXICITY, 0.48, "Potential insult or hostile wording", "local_lexicon"))
-
+            signals.append(Signal(Category.TOXICITY, 0.48,
+                                  "Potential insult or hostile wording", "local_lexicon"))
         if any(term in text for term in AD_TERMS):
-            signals.append(Signal(Category.ADVERTISEMENT, 0.55, "Promotional phrase detected", "local_lexicon"))
-
+            signals.append(Signal(Category.ADVERTISEMENT, 0.55,
+                                  "Promotional phrase detected", "local_lexicon"))
         return signals

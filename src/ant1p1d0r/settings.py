@@ -13,7 +13,12 @@ class Settings(BaseSettings):
     api_host: str = "127.0.0.1"
     api_port: int = 8080
     log_level: str = "INFO"
-    moderation_mode: str = "review"  # review | enforce
+    moderation_mode: str = "review"
+    local_model_path: Path | None = None
+    local_tokenizer_path: Path | None = None
+    model_labels: str = "spam,toxicity,advertisement"
+    model_threshold: float = 0.72
+    model_max_length: int = 256
 
 
 @lru_cache
